@@ -182,7 +182,12 @@
                                 <input id="plan-duration" type="number" class="form-control form-control-sm" value="25" min="1" />
                             </div>
                             <div class="mb-2">
-                                <label class="form-label text-muted small mb-0">JWT токен (Carrier / Admin, якщо є)</label>
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <label class="form-label text-muted small mb-0">JWT токен (Carrier / Admin)</label>
+                                    <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" style="font-size: 0.75rem;" onclick="fetchQuickAdminToken()" title="Автоматично отримати тестовий JWT токен ролі Admin через API">
+                                        ⚡ Взяти тестовий токен Admin
+                                    </button>
+                                </div>
                                 <input id="plan-token" type="password" class="form-control form-control-sm" placeholder="Bearer токен..." />
                             </div>
 
@@ -259,6 +264,26 @@
         loadAllRoutes();
         loadCatalogStops();
     });
+
+    async function fetchQuickAdminToken() {
+        try {
+            const resp = await fetch('/api/Auth/test-token?role=Admin');
+            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+            const data = await resp.json();
+            if (data.token) {
+                const input = document.getElementById('plan-token');
+                if (input) input.value = data.token;
+                localStorage.setItem('jwt_token', data.token);
+                const msgEl = document.getElementById('plan-message');
+                if (msgEl) {
+                    msgEl.innerHTML = '<div class="alert alert-success p-2 small">⚡ Тестовий токен Admin успішно підтягнуто!</div>';
+                    setTimeout(() => { msgEl.innerHTML = ''; }, 3000);
+                }
+            }
+        } catch (err) {
+            alert('Не вдалося отримати токен: ' + err.message);
+        }
+    }
 
     // ── Mode Switching ────────────────────────────────────────────
     function setMode(mode) {
