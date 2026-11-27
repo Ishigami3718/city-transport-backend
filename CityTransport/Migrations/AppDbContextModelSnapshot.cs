@@ -77,6 +77,9 @@ namespace CityTransport.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("RouteGeometryJson")
+                        .HasColumnType("text");
+
                     b.HasKey("Id");
 
                     b.ToTable("Routes");

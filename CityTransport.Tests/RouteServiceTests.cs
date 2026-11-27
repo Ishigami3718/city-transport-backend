@@ -246,6 +246,84 @@ public class RouteServiceTests : IAsyncLifetime
         Assert.Single(allStopsWithThisName);
     }
 
+    // ── UpdateRoute (Full Update) ─────────────────────────
+
+    [Fact]
+    public async Task UpdateRouteAsync_UpdatesMetadataStopsAndGeometry()
+    {
+        var seeded = await SeedRouteAsync("10", "Центр - Вокзал", 20);
+
+        var updateDto = new UpdateRouteRequestDto
+        {
+            Number = "10A",
+            Name = "Центр - Сихів",
+            EstimatedDurationMinutes = 35,
+            RouteGeometryJson = "{\"type\":\"LineString\",\"coordinates\":[[24.03,49.84],[24.04,49.85]]}",
+            Stops = new List<StopRequestDto>
+            {
+                new() { Name = "Зупинка 1", Latitude = 49.84, Longitude = 24.03, Order = 1 },
+                new() { Name = "Зупинка 2", Latitude = 49.85, Longitude = 24.04, Order = 2 }
+            }
+        };
+
+        var result = await _service.UpdateRouteAsync(seeded.Id, updateDto);
+
+        Assert.NotNull(result);
+        Assert.Equal("10A", result!.Number);
+        Assert.Equal("Центр - Сихів", result.Name);
+        Assert.Equal(35, result.EstimatedDurationMinutes);
+        Assert.Equal("{\"type\":\"LineString\",\"coordinates\":[[24.03,49.84],[24.04,49.85]]}", result.RouteGeometryJson);
+        Assert.Equal(2, result.Stops.Count);
+
+        // Verify persisted in DB
+        var fromDb = await _context.Routes.Include(r => r.RouteStops).FirstOrDefaultAsync(r => r.Id == seeded.Id);
+        Assert.NotNull(fromDb);
+        Assert.Equal("10A", fromDb!.Number);
+        Assert.Equal("Центр - Сихів", fromDb.Name);
+        Assert.Equal(35, fromDb.EstimatedDurationMinutes);
+        Assert.Equal("{\"type\":\"LineString\",\"coordinates\":[[24.03,49.84],[24.04,49.85]]}", fromDb.RouteGeometryJson);
+        Assert.Equal(2, fromDb.RouteStops.Count);
+    }
+
+    [Fact]
+    public async Task UpdateRouteAsync_ReturnsNull_WhenNotFound()
+    {
+        var result = await _service.UpdateRouteAsync(Guid.NewGuid(), new UpdateRouteRequestDto
+        {
+            Number = "99",
+            Name = "Non-existent"
+        });
+
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task CreateRouteAsync_PersistsRouteGeometryJson()
+    {
+        var geom = "{\"type\":\"LineString\",\"coordinates\":[[24.0,49.8],[24.1,49.9]]}";
+        var dto = new CreateRouteRequestDto
+        {
+            Number = "100",
+            Name = "Test Route with Geometry",
+            EstimatedDurationMinutes = 25,
+            RouteGeometryJson = geom,
+            Stops = new List<StopRequestDto>
+            {
+                new() { Name = "Stop 1", Latitude = 49.8, Longitude = 24.0, Order = 1 },
+                new() { Name = "Stop 2", Latitude = 49.9, Longitude = 24.1, Order = 2 }
+            }
+        };
+
+        var result = await _service.CreateRouteAsync(dto);
+
+        Assert.NotNull(result);
+        Assert.Equal(geom, result.RouteGeometryJson);
+
+        var fromDb = await _context.Routes.FindAsync(result.Id);
+        Assert.NotNull(fromDb);
+        Assert.Equal(geom, fromDb!.RouteGeometryJson);
+    }
+
     // ── UpdateRouteStops ──────────────────────────────────
 
     [Fact]

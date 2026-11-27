@@ -41,58 +41,14 @@ public class RouteService : IRouteService
         {
             Number = dto.Number,
             Name = dto.Name,
-            EstimatedDurationMinutes = dto.EstimatedDurationMinutes
+            EstimatedDurationMinutes = dto.EstimatedDurationMinutes,
+            RouteGeometryJson = dto.RouteGeometryJson
         };
 
         var order = 1;
         foreach (var s in dto.Stops)
         {
-            Stop stop;
-
-            if (s.StopId.HasValue && s.StopId.Value != Guid.Empty)
-            {
-                var existingStop = await _context.Stops.FindAsync(s.StopId.Value);
-                if (existingStop != null)
-                {
-                    stop = existingStop;
-                }
-                else
-                {
-                    stop = new Stop
-                    {
-                        Id = s.StopId.Value,
-                        Name = s.Name,
-                        Latitude = s.Latitude,
-                        Longitude = s.Longitude,
-                        OsmId = s.OsmId,
-                        TransportType = s.TransportType
-                    };
-                    _context.Stops.Add(stop);
-                }
-            }
-            else
-            {
-                var existingStop = await _context.Stops.FirstOrDefaultAsync(st =>
-                    (s.OsmId != null && st.OsmId == s.OsmId) ||
-                    (Math.Abs(st.Latitude - s.Latitude) < 0.0001 && Math.Abs(st.Longitude - s.Longitude) < 0.0001));
-
-                if (existingStop != null)
-                {
-                    stop = existingStop;
-                }
-                else
-                {
-                    stop = new Stop
-                    {
-                        Name = string.IsNullOrWhiteSpace(s.Name) ? $"Зупинка {order}" : s.Name,
-                        Latitude = s.Latitude,
-                        Longitude = s.Longitude,
-                        OsmId = s.OsmId,
-                        TransportType = s.TransportType
-                    };
-                    _context.Stops.Add(stop);
-                }
-            }
+            Stop stop = await ResolveOrCreateStopAsync(s, order);
 
             var routeStop = new RouteStop
             {
@@ -110,7 +66,7 @@ public class RouteService : IRouteService
         return MapToDto(route);
     }
 
-    public async Task<RouteWithStopsDto?> UpdateRouteStopsAsync(Guid id, UpdateRouteStopsDto dto)
+    public async Task<RouteWithStopsDto?> UpdateRouteAsync(Guid id, UpdateRouteRequestDto dto)
     {
         var route = await _context.Routes
             .Include(r => r.RouteStops)
@@ -119,7 +75,13 @@ public class RouteService : IRouteService
 
         if (route == null) return null;
 
+        route.Number = dto.Number;
+        route.Name = dto.Name;
         route.EstimatedDurationMinutes = dto.EstimatedDurationMinutes;
+        if (dto.RouteGeometryJson != null)
+        {
+            route.RouteGeometryJson = dto.RouteGeometryJson;
+        }
 
         // Remove existing route stops
         var existingRouteStops = route.RouteStops.ToList();
@@ -130,51 +92,7 @@ public class RouteService : IRouteService
 
         foreach (var s in dto.Stops)
         {
-            Stop stop;
-            if (s.StopId.HasValue && s.StopId.Value != Guid.Empty)
-            {
-                var existingStop = await _context.Stops.FindAsync(s.StopId.Value);
-                if (existingStop != null)
-                {
-                    stop = existingStop;
-                }
-                else
-                {
-                    stop = new Stop
-                    {
-                        Id = s.StopId.Value,
-                        Name = s.Name,
-                        Latitude = s.Latitude,
-                        Longitude = s.Longitude,
-                        OsmId = s.OsmId,
-                        TransportType = s.TransportType
-                    };
-                    _context.Stops.Add(stop);
-                }
-            }
-            else
-            {
-                var existingStop = await _context.Stops.FirstOrDefaultAsync(st =>
-                    (s.OsmId != null && st.OsmId == s.OsmId) ||
-                    (Math.Abs(st.Latitude - s.Latitude) < 0.0001 && Math.Abs(st.Longitude - s.Longitude) < 0.0001));
-
-                if (existingStop != null)
-                {
-                    stop = existingStop;
-                }
-                else
-                {
-                    stop = new Stop
-                    {
-                        Name = string.IsNullOrWhiteSpace(s.Name) ? $"Зупинка {order}" : s.Name,
-                        Latitude = s.Latitude,
-                        Longitude = s.Longitude,
-                        OsmId = s.OsmId,
-                        TransportType = s.TransportType
-                    };
-                    _context.Stops.Add(stop);
-                }
-            }
+            Stop stop = await ResolveOrCreateStopAsync(s, order);
 
             var routeStop = new RouteStop
             {
@@ -191,6 +109,93 @@ public class RouteService : IRouteService
 
         route.RouteStops = newRouteStops;
         return MapToDto(route);
+    }
+
+    public async Task<RouteWithStopsDto?> UpdateRouteStopsAsync(Guid id, UpdateRouteStopsDto dto)
+    {
+        var route = await _context.Routes
+            .Include(r => r.RouteStops)
+                .ThenInclude(rs => rs.Stop)
+            .FirstOrDefaultAsync(r => r.Id == id);
+
+        if (route == null) return null;
+
+        route.EstimatedDurationMinutes = dto.EstimatedDurationMinutes;
+        if (dto.RouteGeometryJson != null)
+        {
+            route.RouteGeometryJson = dto.RouteGeometryJson;
+        }
+
+        // Remove existing route stops
+        var existingRouteStops = route.RouteStops.ToList();
+        _context.RouteStops.RemoveRange(existingRouteStops);
+
+        var newRouteStops = new List<RouteStop>();
+        var order = 1;
+
+        foreach (var s in dto.Stops)
+        {
+            Stop stop = await ResolveOrCreateStopAsync(s, order);
+
+            var routeStop = new RouteStop
+            {
+                RouteId = route.Id,
+                Stop = stop,
+                Order = s.Order > 0 ? s.Order : order++
+            };
+
+            newRouteStops.Add(routeStop);
+            _context.RouteStops.Add(routeStop);
+        }
+
+        await _context.SaveChangesAsync();
+
+        route.RouteStops = newRouteStops;
+        return MapToDto(route);
+    }
+
+    private async Task<Stop> ResolveOrCreateStopAsync(StopRequestDto s, int fallbackOrder)
+    {
+        if (s.StopId.HasValue && s.StopId.Value != Guid.Empty)
+        {
+            var existingStop = await _context.Stops.FindAsync(s.StopId.Value);
+            if (existingStop != null)
+            {
+                return existingStop;
+            }
+
+            var newStop = new Stop
+            {
+                Id = s.StopId.Value,
+                Name = s.Name,
+                Latitude = s.Latitude,
+                Longitude = s.Longitude,
+                OsmId = s.OsmId,
+                TransportType = s.TransportType
+            };
+            _context.Stops.Add(newStop);
+            return newStop;
+        }
+
+        var matchByOsmOrProximity = await _context.Stops.FirstOrDefaultAsync(st =>
+            (s.OsmId != null && st.OsmId == s.OsmId) ||
+            (Math.Abs(st.Latitude - s.Latitude) < 0.0001 && Math.Abs(st.Longitude - s.Longitude) < 0.0001));
+
+        if (matchByOsmOrProximity != null)
+        {
+            return matchByOsmOrProximity;
+        }
+
+        var stop = new Stop
+        {
+            Name = string.IsNullOrWhiteSpace(s.Name) ? $"Зупинка {fallbackOrder}" : s.Name,
+            Latitude = s.Latitude,
+            Longitude = s.Longitude,
+            OsmId = s.OsmId,
+            TransportType = s.TransportType
+        };
+        _context.Stops.Add(stop);
+        return stop;
     }
 
     public async Task<bool> DeleteRouteAsync(Guid id)
@@ -267,6 +272,7 @@ public class RouteService : IRouteService
         Number = route.Number,
         Name = route.Name,
         EstimatedDurationMinutes = route.EstimatedDurationMinutes,
+        RouteGeometryJson = route.RouteGeometryJson,
         Stops = route.RouteStops.OrderBy(rs => rs.Order).Select(rs => MapStopToDto(rs.Stop, rs.Order)).ToList()
     };
 

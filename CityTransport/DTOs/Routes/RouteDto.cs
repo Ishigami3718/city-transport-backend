@@ -6,6 +6,7 @@ public class RouteWithStopsDto
     public string Number { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
     public int EstimatedDurationMinutes { get; set; }
+    public string? RouteGeometryJson { get; set; }
     public List<StopDto> Stops { get; set; } = new();
 }
 
@@ -14,12 +15,23 @@ public class CreateRouteRequestDto
     public string Number { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
     public int EstimatedDurationMinutes { get; set; }
+    public string? RouteGeometryJson { get; set; }
+    public List<StopRequestDto> Stops { get; set; } = new();
+}
+
+public class UpdateRouteRequestDto
+{
+    public string Number { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public int EstimatedDurationMinutes { get; set; }
+    public string? RouteGeometryJson { get; set; }
     public List<StopRequestDto> Stops { get; set; } = new();
 }
 
 public class UpdateRouteStopsDto
 {
     public int EstimatedDurationMinutes { get; set; }
+    public string? RouteGeometryJson { get; set; }
     public List<StopRequestDto> Stops { get; set; } = new();
 }
 

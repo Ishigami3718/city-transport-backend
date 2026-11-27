@@ -66,6 +66,29 @@ public class RoutesController : ControllerBase
     }
 
     /// <summary>
+    /// Update an existing route (number, name, duration, geometry, stops) (Admin/Carrier only)
+    /// </summary>
+    [HttpPut("{id:guid}")]
+    [Authorize(Roles = UserRoles.AdminOnly)]
+    [ProducesResponseType(typeof(RouteWithStopsDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> UpdateRoute(Guid id, [FromBody] UpdateRouteRequestDto request)
+    {
+        if (!ModelState.IsValid)
+            return BadRequest(ModelState);
+
+        var route = await _routeService.UpdateRouteAsync(id, request);
+        if (route == null)
+            return NotFound(new { message = $"Route {id} not found." });
+
+        _logger.LogInformation("Route {Id} ({RouteNumber}) updated with {StopCount} stops", id, route.Number, route.Stops.Count);
+        return Ok(route);
+    }
+
+    /// <summary>
     /// Update stops of an existing route (Admin/Carrier only)
     /// </summary>
     [HttpPut("{id:guid}/stops")]
