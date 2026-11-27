@@ -16,6 +16,7 @@ public class AppDbContext : DbContext
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<Ticket> Tickets => Set<Ticket>();
     public DbSet<Transaction> Transactions => Set<Transaction>();
+    public DbSet<Shift> Shifts => Set<Shift>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -61,6 +62,22 @@ public class AppDbContext : DbContext
             .HasOne(o => o.Transaction)
             .WithOne(tr => tr.Order)
             .HasForeignKey<Transaction>(tr => tr.OrderId);
+
+        // configure relationships for Shift
+        modelBuilder.Entity<Shift>()
+            .HasOne(s => s.User)
+            .WithMany()
+            .HasForeignKey(s => s.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<Shift>()
+            .HasOne(s => s.Route)
+            .WithMany()
+            .HasForeignKey(s => s.RouteId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<Shift>()
+            .HasIndex(s => new { s.UserId, s.IsActive });
 
         //seed Data
         var route1Id = Guid.Parse("33333333-3333-3333-3333-333333333333");
