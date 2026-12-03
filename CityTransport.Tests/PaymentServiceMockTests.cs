@@ -253,4 +253,48 @@ public class PaymentServiceMockTests : IDisposable
         Assert.NotNull(ticket);
         Assert.Equal(cannedPayload, ticket.QrCodePayload);
     }
+
+    [Fact]
+    public async Task ProcessMonobankWebhookAsync_PersistsTransaction_AndIsIdempotent()
+    {
+        var stubQrGenerator = new Mock<IQRCodeGeneratorService>();
+        stubQrGenerator
+            .Setup(q => q.GenerateEncryptedPayload(It.IsAny<string>()))
+            .Returns("PAYLOAD_TX_TEST");
+        var stubLogger = new Mock<ILogger<PaymentService>>();
+
+        var order = new Order
+        {
+            Id = Guid.NewGuid(),
+            UserId = _testUserId,
+            TariffId = _testTariffId,
+            TotalAmount = 15.00m,
+            Status = OrderStatus.Pending
+        };
+        _dbContext.Orders.Add(order);
+        await _dbContext.SaveChangesAsync();
+
+        var service = new PaymentService(_dbContext, stubLogger.Object, stubQrGenerator.Object);
+
+        var webhookDto = new MonobankWebhookDto
+        {
+            InvoiceId = "inv_tx_001",
+            Status = "success",
+            Amount = 1500,
+            Reference = order.Id.ToString()
+        };
+
+        var firstResult = await service.ProcessMonobankWebhookAsync(webhookDto);
+        var secondResult = await service.ProcessMonobankWebhookAsync(webhookDto);
+
+        Assert.True(firstResult.Success);
+        Assert.True(secondResult.Success);
+
+        var transactions = await _dbContext.Transactions.Where(t => t.OrderId == order.Id).ToListAsync();
+        Assert.Single(transactions);
+        Assert.Equal("Monobank", transactions[0].PaymentProvider);
+        Assert.Equal("inv_tx_001", transactions[0].ExternalTransactionId);
+        Assert.Equal(15.00m, transactions[0].Amount);
+        Assert.Equal("success", transactions[0].Status);
+    }
 }
