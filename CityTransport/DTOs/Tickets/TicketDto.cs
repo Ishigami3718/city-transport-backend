@@ -6,7 +6,7 @@ public class TicketDto
 {
     public Guid Id { get; set; }
     public Guid OrderId { get; set; }
-    public Guid UserId { get; set; }
+    public Guid? UserId { get; set; }
     
     // Tariff and Route metadata
     public string TariffName { get; set; } = string.Empty;

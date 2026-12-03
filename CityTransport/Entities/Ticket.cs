@@ -15,8 +15,8 @@ public class Ticket
     public Guid OrderId { get; set; }
     public Order Order { get; set; } = null!;
 
-    public Guid UserId { get; set; }
-    public User User { get; set; } = null!;
+    public Guid? UserId { get; set; }
+    public User? User { get; set; }
 
     public string QrCodePayload { get; set; } = string.Empty; // шифровані дані QR
     public TicketStatus Status { get; set; } = TicketStatus.Active;
