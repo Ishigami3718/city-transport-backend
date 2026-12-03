@@ -75,6 +75,24 @@ public class PaymentService : IPaymentService
 
         order.Status = OrderStatus.Paid;
 
+        var existingTransaction = await _dbContext.Transactions
+            .FirstOrDefaultAsync(tr => tr.OrderId == order.Id);
+
+        if (existingTransaction == null)
+        {
+            var transaction = new Transaction
+            {
+                Id = Guid.NewGuid(),
+                OrderId = order.Id,
+                PaymentProvider = "Monobank",
+                ExternalTransactionId = webhookDto.InvoiceId,
+                Amount = webhookDto.Amount > 0 ? webhookDto.Amount / 100m : order.TotalAmount,
+                Status = webhookDto.Status,
+                ProcessedAt = DateTime.UtcNow
+            };
+            _dbContext.Transactions.Add(transaction);
+        }
+
         var durationMinutes = order.Tariff?.DurationMinutes ?? 60;
         var ticketId = Guid.NewGuid();
         var ticket = new Ticket

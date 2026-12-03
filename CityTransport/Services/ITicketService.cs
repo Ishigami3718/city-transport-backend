@@ -9,5 +9,14 @@ public interface ITicketService
 
     
     Task<IEnumerable<string>> GetAvailableTicketTypesAsync();
-    Task<TicketVerificationResultDto> VerifyAndUseTicketAsync(string encryptedPayload);
+    Task<TicketVerificationResultDto> VerifyAndUseTicketAsync(
+        string encryptedPayload,
+        Guid? inspectorId = null,
+        Guid? routeId = null,
+        Guid? shiftId = null);
+    Task<IEnumerable<TicketValidationDto>> GetInspectorScansAsync(
+        Guid inspectorId,
+        DateTime? from = null,
+        DateTime? to = null,
+        Guid? shiftId = null);
 }

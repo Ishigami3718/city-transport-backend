@@ -102,8 +102,36 @@ public class TicketsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> VerifyTicket([FromBody] VerifyTicketRequestDto request)
     {
-        var result = await _ticketService.VerifyAndUseTicketAsync(request.EncryptedPayload);
+        var inspectorId = GetCurrentUserId();
+        var result = await _ticketService.VerifyAndUseTicketAsync(
+            request.EncryptedPayload,
+            inspectorId,
+            request.RouteId,
+            request.ShiftId);
         return Ok(result);
+    }
+
+    /// <summary>
+    /// Отримання історії відсканованих квитків поточного контролера/водія
+    /// </summary>
+    [HttpGet("scans/my")]
+    [Authorize(Roles = UserRoles.ControllerOrAdmin)]
+    [ProducesResponseType(typeof(IEnumerable<TicketValidationDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetMyScans(
+        [FromQuery] DateTime? from = null,
+        [FromQuery] DateTime? to = null,
+        [FromQuery] Guid? shiftId = null)
+    {
+        var inspectorId = GetCurrentUserId();
+        if (inspectorId == null)
+        {
+            return Unauthorized(new { message = "User ID not found in session token." });
+        }
+
+        var scans = await _ticketService.GetInspectorScansAsync(inspectorId.Value, from, to, shiftId);
+        return Ok(scans);
     }
 
     /// <summary>

@@ -1,5 +1,6 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
 using CityTransport.Data;
 using CityTransport.DTOs.Auth;
@@ -66,16 +67,25 @@ public class AuthService : IAuthService
                 Email = request.Email,
                 FullName = request.Email.Split('@')[0],
                 Role = defaultRole,
+                PasswordHash = !string.IsNullOrWhiteSpace(request.Password) ? HashPassword(request.Password) : null,
                 CreatedAt = DateTime.UtcNow
             };
             _dbContext.Users.Add(user);
             await _dbContext.SaveChangesAsync();
         }
-        else if (!string.IsNullOrWhiteSpace(request.Role) && user.Role != request.Role)
+        else
         {
-            // Можливість тимчасово перемкнути роль для тестів
-            user.Role = request.Role;
-            await _dbContext.SaveChangesAsync();
+            if (!string.IsNullOrWhiteSpace(user.PasswordHash) && !VerifyPassword(request.Password, user.PasswordHash))
+            {
+                throw new InvalidOperationException("Невірний email або пароль.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(request.Role) && user.Role != request.Role)
+            {
+                // Можливість тимчасово перемкнути роль для тестів
+                user.Role = request.Role;
+                await _dbContext.SaveChangesAsync();
+            }
         }
 
         var token = GenerateToken(user.Id, user.Email, user.Role, user.FullName);
@@ -107,6 +117,7 @@ public class AuthService : IAuthService
             Email = request.Email,
             FullName = request.FullName,
             Role = normalizedRole,
+            PasswordHash = !string.IsNullOrWhiteSpace(request.Password) ? HashPassword(request.Password) : null,
             CreatedAt = DateTime.UtcNow
         };
 
@@ -124,6 +135,33 @@ public class AuthService : IAuthService
             Role = user.Role,
             ExpiresAt = DateTime.UtcNow.AddHours(2)
         };
+    }
+
+    private static string HashPassword(string password)
+    {
+        var salt = RandomNumberGenerator.GetBytes(16);
+        var hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, 100_000, HashAlgorithmName.SHA256, 32);
+        return $"{Convert.ToBase64String(salt)}.{Convert.ToBase64String(hash)}";
+    }
+
+    private static bool VerifyPassword(string password, string storedHash)
+    {
+        if (string.IsNullOrEmpty(password)) return false;
+
+        var parts = storedHash.Split('.', 2);
+        if (parts.Length != 2) return false;
+
+        try
+        {
+            var salt = Convert.FromBase64String(parts[0]);
+            var expectedHash = Convert.FromBase64String(parts[1]);
+            var actualHash = Rfc2898DeriveBytes.Pbkdf2(password, salt, 100_000, HashAlgorithmName.SHA256, 32);
+            return CryptographicOperations.FixedTimeEquals(actualHash, expectedHash);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public AuthResponseDto GenerateTestTokenForRole(string role, Guid? userId = null, string? email = null)

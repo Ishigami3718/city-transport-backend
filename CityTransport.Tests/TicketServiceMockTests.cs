@@ -208,4 +208,78 @@ public class TicketServiceMockTests : IDisposable
             q => q.TryDecryptPayload(cipher, out It.Ref<string?>.IsAny, out It.Ref<DateTime>.IsAny),
             Times.Once());
     }
+
+    [Fact]
+    public async Task VerifyAndUseTicketAsync_TransferTariff_AllowsTransferAndBlocksDoubleTap()
+    {
+        var mockQrGenerator = new Mock<IQRCodeGeneratorService>();
+        var stubLogger = new Mock<ILogger<TicketService>>();
+
+        var ticketId = Guid.NewGuid();
+        var payload = "TRANSFER_QR_PAYLOAD";
+        var outTicketId = ticketId.ToString();
+        var outGeneratedAt = DateTime.UtcNow.AddMinutes(-2);
+
+        mockQrGenerator
+            .Setup(q => q.TryDecryptPayload(payload, out outTicketId, out outGeneratedAt))
+            .Returns(true);
+
+        var transferTariff = new Tariff
+        {
+            Id = Guid.NewGuid(),
+            Name = "Пересадковий 60 хв",
+            Price = 20.00m,
+            DurationMinutes = 60,
+            IsActive = true,
+            AllowsTransfers = true
+        };
+        var route1 = new Route { Id = Guid.NewGuid(), Number = "1", Name = "Маршрут 1" };
+        var route2 = new Route { Id = Guid.NewGuid(), Number = "2", Name = "Маршрут 2" };
+
+        var order = new Order
+        {
+            Id = Guid.NewGuid(),
+            UserId = _testUserId,
+            TariffId = transferTariff.Id,
+            RouteId = route1.Id,
+            TotalAmount = 20.00m,
+            Status = OrderStatus.Paid
+        };
+        var ticket = new Ticket
+        {
+            Id = ticketId,
+            UserId = _testUserId,
+            OrderId = order.Id,
+            QrCodePayload = payload,
+            Status = TicketStatus.Active,
+            PurchasedAt = DateTime.UtcNow.AddMinutes(-2),
+            ValidUntil = DateTime.UtcNow.AddMinutes(58)
+        };
+
+        _dbContext.Tariffs.Add(transferTariff);
+        _dbContext.Routes.AddRange(route1, route2);
+        _dbContext.Orders.Add(order);
+        _dbContext.Tickets.Add(ticket);
+        await _dbContext.SaveChangesAsync();
+
+        var service = new TicketService(_dbContext, mockQrGenerator.Object, stubLogger.Object);
+
+        // 1. First scan on route1
+        var first = await service.VerifyAndUseTicketAsync(payload, routeId: route1.Id);
+        Assert.True(first.IsValid);
+        Assert.Equal("Active", first.Status);
+        Assert.Equal(1, ticket.ValidationCount);
+        Assert.Equal(route1.Id, ticket.FirstRouteId);
+
+        // 2. Immediate double-tap on same route1 -> blocked
+        var doubleTap = await service.VerifyAndUseTicketAsync(payload, routeId: route1.Id);
+        Assert.False(doubleTap.IsValid);
+        Assert.Contains("повторне прикладання", doubleTap.Message);
+
+        // 3. Transfer to route2 -> allowed!
+        var transfer = await service.VerifyAndUseTicketAsync(payload, routeId: route2.Id);
+        Assert.True(transfer.IsValid);
+        Assert.Equal("Active", transfer.Status);
+        Assert.Equal(2, ticket.ValidationCount);
+    }
 }
