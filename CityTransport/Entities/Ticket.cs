@@ -1,4 +1,6 @@
-﻿namespace CityTransport.Entities;
+﻿using System.ComponentModel.DataAnnotations;
+
+namespace CityTransport.Entities;
 
 public enum TicketStatus
 {
@@ -21,4 +23,11 @@ public class Ticket
 
     public DateTime PurchasedAt { get; set; } = DateTime.UtcNow;
     public DateTime ValidUntil { get; set; }
+
+    public Guid? FirstRouteId { get; set; }
+    public DateTime? LastValidatedAt { get; set; }
+    public int ValidationCount { get; set; }
+
+    [ConcurrencyCheck]
+    public int Version { get; set; }
 }

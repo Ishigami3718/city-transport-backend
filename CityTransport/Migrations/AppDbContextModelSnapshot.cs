@@ -187,6 +187,9 @@ namespace CityTransport.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("AllowsTransfers")
+                        .HasColumnType("boolean");
+
                     b.Property<int>("DurationMinutes")
                         .HasColumnType("integer");
 
@@ -208,6 +211,7 @@ namespace CityTransport.Migrations
                         new
                         {
                             Id = new Guid("11111111-1111-1111-1111-111111111111"),
+                            AllowsTransfers = false,
                             DurationMinutes = 60,
                             IsActive = true,
                             Name = "Загальний разовий",
@@ -216,6 +220,7 @@ namespace CityTransport.Migrations
                         new
                         {
                             Id = new Guid("22222222-2222-2222-2222-222222222222"),
+                            AllowsTransfers = false,
                             DurationMinutes = 60,
                             IsActive = true,
                             Name = "Студентський разовий",
@@ -228,6 +233,12 @@ namespace CityTransport.Migrations
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
+
+                    b.Property<Guid?>("FirstRouteId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("LastValidatedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("OrderId")
                         .HasColumnType("uuid");
@@ -247,6 +258,13 @@ namespace CityTransport.Migrations
 
                     b.Property<DateTime>("ValidUntil")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("ValidationCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
 
                     b.HasKey("Id");
 
