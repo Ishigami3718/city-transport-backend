@@ -104,25 +104,47 @@ public class TicketService : ITicketService
         };
     }
 
-    public async Task<TicketVerificationResultDto> VerifyAndUseTicketAsync(string encryptedPayload)
+    public async Task<TicketVerificationResultDto> VerifyAndUseTicketAsync(
+        string encryptedPayload,
+        Guid? inspectorId = null,
+        Guid? routeId = null,
+        Guid? shiftId = null)
     {
+        Guid? effectiveShiftId = shiftId;
+        Guid? effectiveRouteId = routeId;
+
+        if (inspectorId.HasValue && !effectiveShiftId.HasValue)
+        {
+            var activeShift = await _dbContext.Shifts
+                .FirstOrDefaultAsync(s => s.UserId == inspectorId.Value && s.IsActive);
+            if (activeShift != null)
+            {
+                effectiveShiftId = activeShift.Id;
+                effectiveRouteId ??= activeShift.RouteId;
+            }
+        }
+
         // Cryptographic verification and decryption of a QR code
         if (!_qrCodeGeneratorService.TryDecryptPayload(encryptedPayload, out var ticketGuidStr, out var generatedAt))
         {
             _logger.LogWarning("Failed to decrypt or verify QR code payload.");
+            const string msg = "Недійсний або підроблений QR-код (помилка криптографічної перевірки).";
+            await LogValidationAsync(null, inspectorId, effectiveRouteId, effectiveShiftId, false, msg);
             return new TicketVerificationResultDto
             {
                 IsValid = false,
-                Message = "Недійсний або підроблений QR-код (помилка криптографічної перевірки)."
+                Message = msg
             };
         }
 
         if (!Guid.TryParse(ticketGuidStr, out var ticketId))
         {
+            const string msg = "Некоректний ідентифікатор квитка в payload.";
+            await LogValidationAsync(null, inspectorId, effectiveRouteId, effectiveShiftId, false, msg);
             return new TicketVerificationResultDto
             {
                 IsValid = false,
-                Message = "Некоректний ідентифікатор квитка в payload."
+                Message = msg
             };
         }
 
@@ -136,10 +158,12 @@ public class TicketService : ITicketService
 
         if (ticket == null)
         {
+            const string msg = "Квиток не знайдено в системі.";
+            await LogValidationAsync(null, inspectorId, effectiveRouteId, effectiveShiftId, false, msg);
             return new TicketVerificationResultDto
             {
                 IsValid = false,
-                Message = "Квиток не знайдено в системі."
+                Message = msg
             };
         }
 
@@ -153,10 +177,12 @@ public class TicketService : ITicketService
 
         if (ticket.Status == TicketStatus.Expired)
         {
+            const string msg = "Термін дії квитка вичерпано.";
+            await LogValidationAsync(ticket.Id, inspectorId, effectiveRouteId, effectiveShiftId, false, msg);
             return new TicketVerificationResultDto
             {
                 IsValid = false,
-                Message = "Термін дії квитка вичерпано.",
+                Message = msg,
                 TicketId = ticket.Id,
                 Status = ticket.Status.ToString(),
                 ValidUntil = ticket.ValidUntil
@@ -165,10 +191,12 @@ public class TicketService : ITicketService
 
         if (ticket.Status == TicketStatus.Used)
         {
+            const string msg = "Цей квиток вже був використаний раніше!";
+            await LogValidationAsync(ticket.Id, inspectorId, effectiveRouteId, effectiveShiftId, false, msg);
             return new TicketVerificationResultDto
             {
                 IsValid = false,
-                Message = "Цей квиток вже був використаний раніше!",
+                Message = msg,
                 TicketId = ticket.Id,
                 Status = ticket.Status.ToString(),
                 ValidUntil = ticket.ValidUntil
@@ -181,11 +209,13 @@ public class TicketService : ITicketService
             await _dbContext.SaveChangesAsync();
 
             _logger.LogInformation("Ticket {TicketId} successfully verified and marked as Used.", ticket.Id);
+            const string msg = "Квиток успішно перевірено та погашено!";
+            await LogValidationAsync(ticket.Id, inspectorId, effectiveRouteId, effectiveShiftId, true, msg);
 
             return new TicketVerificationResultDto
             {
                 IsValid = true,
-                Message = "Квиток успішно перевірено та погашено!",
+                Message = msg,
                 TicketId = ticket.Id,
                 TariffName = ticket.Order?.Tariff?.Name,
                 RouteNumber = ticket.Order?.Route?.Number,
@@ -194,11 +224,91 @@ public class TicketService : ITicketService
             };
         }
 
+        const string unknownMsg = "Невідомий статус квитка.";
+        await LogValidationAsync(ticket.Id, inspectorId, effectiveRouteId, effectiveShiftId, false, unknownMsg);
         return new TicketVerificationResultDto
         {
             IsValid = false,
-            Message = "Невідомий статус квитка."
+            Message = unknownMsg
         };
+    }
+
+    public async Task<IEnumerable<TicketValidationDto>> GetInspectorScansAsync(
+        Guid inspectorId,
+        DateTime? from = null,
+        DateTime? to = null,
+        Guid? shiftId = null)
+    {
+        var query = _dbContext.TicketValidations
+            .Include(tv => tv.Route)
+            .Where(tv => tv.InspectorId == inspectorId);
+
+        if (from.HasValue)
+        {
+            query = query.Where(tv => tv.ScannedAt >= from.Value);
+        }
+
+        if (to.HasValue)
+        {
+            query = query.Where(tv => tv.ScannedAt <= to.Value);
+        }
+
+        if (shiftId.HasValue)
+        {
+            query = query.Where(tv => tv.ShiftId == shiftId.Value);
+        }
+
+        var scans = await query
+            .OrderByDescending(tv => tv.ScannedAt)
+            .ToListAsync();
+
+        return scans.Select(tv => new TicketValidationDto
+        {
+            Id = tv.Id,
+            TicketId = tv.TicketId,
+            InspectorId = tv.InspectorId,
+            RouteId = tv.RouteId,
+            RouteNumber = tv.Route?.Number,
+            RouteName = tv.Route?.Name,
+            ShiftId = tv.ShiftId,
+            ScannedAt = tv.ScannedAt,
+            IsSuccess = tv.IsSuccess,
+            Message = tv.Message
+        });
+    }
+
+    private async Task LogValidationAsync(
+        Guid? ticketId,
+        Guid? inspectorId,
+        Guid? routeId,
+        Guid? shiftId,
+        bool isSuccess,
+        string message)
+    {
+        if (!inspectorId.HasValue)
+            return;
+
+        var inspectorExists = await _dbContext.Users.AnyAsync(u => u.Id == inspectorId.Value);
+        if (!inspectorExists)
+        {
+            _logger.LogWarning("Skipping TicketValidation log: Inspector {InspectorId} does not exist in Users table.", inspectorId.Value);
+            return;
+        }
+
+        var validation = new TicketValidation
+        {
+            Id = Guid.NewGuid(),
+            TicketId = ticketId,
+            InspectorId = inspectorId.Value,
+            RouteId = routeId,
+            ShiftId = shiftId,
+            ScannedAt = DateTime.UtcNow,
+            IsSuccess = isSuccess,
+            Message = message
+        };
+
+        _dbContext.TicketValidations.Add(validation);
+        await _dbContext.SaveChangesAsync();
     }
 
     public Task<IEnumerable<string>> GetAvailableTicketTypesAsync()
