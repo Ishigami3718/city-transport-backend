@@ -1,10 +1,352 @@
 ﻿@page
 @model IndexModel
 @{
-    ViewData["Title"] = "Home page";
+    ViewData["Title"] = "Дашборд перевізника";
 }
 
-<div class="text-center">
-    <h1 class="display-4">Welcome</h1>
-    <p>Learn about <a href="https://learn.microsoft.com/aspnet/core">building Web apps with ASP.NET Core</a>.</p>
+@addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers
+
+<div class="container-fluid py-4">
+    @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+    {
+        <div class="alert alert-danger alert-dismissible fade show">
+            @Model.ErrorMessage
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+    }
+
+    <!-- Filters -->
+    <div class="card mb-4">
+        <div class="card-body">
+            <form method="get" class="row g-3">
+                <div class="col-md-3">
+                    <label class="form-label">З</label>
+                    <input type="date" name="from" class="form-control" value="@Model.FilterFrom?.ToString("yyyy-MM-dd")" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">По</label>
+                    <input type="date" name="to" class="form-control" value="@Model.FilterTo?.ToString("yyyy-MM-dd")" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Маршрут</label>
+                    <select name="routeId" class="form-select">
+                        <option value="">Всі маршрути</option>
+                        @foreach (var route in Model.Report.RouteBreakdown.Where(r => r.RouteId.HasValue))
+                        {
+                            if (Model.FilterRouteId == route.RouteId)
+                            {
+                                <option value="@route.RouteId" selected>@route.RouteNumber - @route.RouteName</option>
+                            }
+                            else
+                            {
+                                <option value="@route.RouteId">@route.RouteNumber - @route.RouteName</option>
+                            }
+                        }
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Спосіб оплати</label>
+                    <select name="paymentMethod" class="form-select">
+                        <option value="">Всі способи</option>
+                        @if (Model.FilterPaymentMethod == CityTransport.Entities.PaymentMethod.Online)
+                        {
+                            <option value="Online" selected>Онлайн</option>
+                        }
+                        else
+                        {
+                            <option value="Online">Онлайн</option>
+                        }
+                        @if (Model.FilterPaymentMethod == CityTransport.Entities.PaymentMethod.Cash)
+                        {
+                            <option value="Cash" selected>Готівка</option>
+                        }
+                        else
+                        {
+                            <option value="Cash">Готівка</option>
+                        }
+                        @if (Model.FilterPaymentMethod == CityTransport.Entities.PaymentMethod.Terminal)
+                        {
+                            <option value="Terminal" selected>Термінал</option>
+                        }
+                        else
+                        {
+                            <option value="Terminal">Термінал</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-3 d-grid">
+                    <button type="submit" class="btn btn-primary">Показати</button>
+                </div>
+                <div class="col-md-3 d-grid">
+                    <a asp-page="/Index" class="btn btn-outline-secondary">Скинути</a>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- KPI Cards -->
+    <div class="row g-3 mb-4">
+        <div class="col-md-3">
+            <div class="card bg-primary text-white">
+                <div class="card-body">
+                    <h6 class="card-title text-uppercase small">Загальний дохід</h6>
+                    <h3 class="card-text mb-0">@Model.Report.Summary.TotalRevenue.ToString("F2")</h3>
+                    <small class="text-opacity-75">за період @Model.Report.Summary.PeriodFrom:dd.MM – @Model.Report.Summary.PeriodTo:dd.MM</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card bg-success text-white">
+                <div class="card-body">
+                    <h6 class="card-title text-uppercase small">Продано квитків</h6>
+                    <h3 class="card-text mb-0">@Model.Report.Summary.TicketsSold</h3>
+                    <small class="text-opacity-75">за @Model.Report.Summary.OrdersCount замовлень</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card bg-info text-white">
+                <div class="card-body">
+                    <h6 class="card-title text-uppercase small">Середній чек</h6>
+                    <h3 class="card-text mb-0">@Model.Report.Summary.AverageCheck.ToString("F2")</h3>
+                    <small class="text-opacity-75">дохід / замовлення</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card bg-warning text-dark">
+                <div class="card-body">
+                    <h6 class="card-title text-uppercase small">Ділище оплат</h6>
+                    <div class="d-flex justify-content-between">
+                        <span><strong>Онлайн:</strong> @((Model.Report.PaymentMethodBreakdown.FirstOrDefault(p => p.PaymentMethod == "Online")?.Revenue ?? 0).ToString("F2"))</span>
+                        <span><strong>Готівка:</strong> @((Model.Report.PaymentMethodBreakdown.FirstOrDefault(p => p.PaymentMethod == "Cash")?.Revenue ?? 0).ToString("F2"))</span>
+                        <span><strong>Термінал:</strong> @((Model.Report.PaymentMethodBreakdown.FirstOrDefault(p => p.PaymentMethod == "Terminal")?.Revenue ?? 0).ToString("F2"))</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Charts Row -->
+    <div class="row g-3 mb-4">
+        <div class="col-lg-8">
+            <div class="card">
+                <div class="card-body">
+                    <h5 class="card-title">Динаміка доходів за днями</h5>
+                    <canvas id="revenueChart" height="300"></canvas>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-4">
+            <div class="card">
+                <div class="card-body">
+                    <h5 class="card-title">Дохід за способами оплати</h5>
+                    <canvas id="paymentChart" height="300"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tables Row -->
+    <div class="row g-3">
+        <div class="col-lg-6">
+            <div class="card">
+                <div class="card-body">
+                    <h5 class="card-title">Деталізація за маршрутами</h5>
+                    <table class="table table-sm table-striped">
+                        <thead>
+                            <tr>
+                                <th>Маршрут</th>
+                                <th class="text-end">Дохід</th>
+                                <th class="text-end">Квитків</th>
+                                <th class="text-end">Замовлень</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var route in Model.Report.RouteBreakdown)
+                            {
+                                <tr>
+                                    <td>@(route.RouteId.HasValue ? $"{route.RouteNumber} — {route.RouteName}" : "Без маршруту")</td>
+                                    <td class="text-end">@route.Revenue.ToString("F2")</td>
+                                    <td class="text-end">@route.TicketsSold</td>
+                                    <td class="text-end">@route.OrdersCount</td>
+                                </tr>
+                            }
+                            <tr class="fw-bold">
+                                <td>Загалом</td>
+                                <td class="text-end">@Model.Report.Summary.TotalRevenue.ToString("F2")</td>
+                                <td class="text-end">@Model.Report.Summary.TicketsSold</td>
+                                <td class="text-end">@Model.Report.Summary.OrdersCount</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-6">
+            <div class="card">
+                <div class="card-body">
+                    <h5 class="card-title">Деталізація за тарифами</h5>
+                    <table class="table table-sm table-striped">
+                        <thead>
+                            <tr>
+                                <th>Тариф</th>
+                                <th class="text-end">Ціна</th>
+                                <th class="text-end">Дохід</th>
+                                <th class="text-end">Продажів</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var tariff in Model.Report.TariffBreakdown)
+                            {
+                                <tr>
+                                    <td>@tariff.TariffName</td>
+                                    <td class="text-end">@tariff.Price.ToString("F2")</td>
+                                    <td class="text-end">@tariff.Revenue.ToString("F2")</td>
+                                    <td class="text-end">@tariff.TicketsSold</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-3 mt-4">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-body">
+                    <h5 class="card-title">Деталізація за способами оплати</h5>
+                    <table class="table table-sm table-striped">
+                        <thead>
+                            <tr>
+                                <th>Спосіб оплати</th>
+                                <th class="text-end">Дохід</th>
+                                <th class="text-end">Квитків</th>
+                                <th class="text-end">Замовлень</th>
+                                <th class="text-end">Ділище</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var pm in Model.Report.PaymentMethodBreakdown)
+                            {
+                                <tr>
+                                    <td>@(pm.PaymentMethod switch { "Online" => "Онлайн", "Cash" => "Готівка", "Terminal" => "Термінал", _ => pm.PaymentMethod })</td>
+                                    <td class="text-end">@pm.Revenue.ToString("F2")</td>
+                                    <td class="text-end">@pm.TicketsSold</td>
+                                    <td class="text-end">@pm.OrdersCount</td>
+                                    <td class="text-end">@((pm.Revenue / Model.Report.Summary.TotalRevenue * 100).ToString("F1"))%</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
 </div>
+
+@section Scripts {
+    <script>
+        function loadChartJs(callback) {
+            if (typeof Chart !== 'undefined') {
+                callback();
+                return;
+            }
+            var script = document.createElement('script');
+            script.src = 'https://cdn.jsdelivr.net/npm/chart.js@3.9.1/dist/chart.min.js';
+            script.crossOrigin = 'anonymous';
+            script.onload = callback;
+            script.onerror = function () {
+                console.warn('Chart.js CDN failed, using fallback rendering.');
+                var dailyCanvas = document.getElementById('revenueChart');
+                var paymentCanvas = document.getElementById('paymentChart');
+                if (dailyCanvas) dailyCanvas.style.display = 'none';
+                if (paymentCanvas) paymentCanvas.style.display = 'none';
+            };
+            document.head.appendChild(script);
+        }
+
+        loadChartJs(function () {
+            var dailyLabels = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Report.DailyRevenue.Select(d => d.Date)));
+            var dailyData = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Report.DailyRevenue.Select(d => (double)d.Revenue)));
+
+            var pmLabels = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Report.PaymentMethodBreakdown.Select(p => p.PaymentMethod switch { "Online" => "Онлайн", "Cash" => "Готівка", "Terminal" => "Термінал", _ => p.PaymentMethod })));
+            var pmData = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Report.PaymentMethodBreakdown.Select(p => (double)p.Revenue)));
+
+            var routeLabels = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Report.RouteBreakdown.Select(r => r.RouteId.HasValue ? $"{r.RouteNumber} — {r.RouteName}" : "Без маршруту")));
+            var routeData = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Report.RouteBreakdown.Select(r => (double)r.Revenue)));
+
+            new Chart(document.getElementById('revenueChart'), {
+                type: 'line',
+                data: {
+                    labels: dailyLabels,
+                    datasets: [{
+                        label: 'Дохід',
+                        data: dailyData,
+                        borderColor: 'rgb(75, 192, 192)',
+                        backgroundColor: 'rgba(75, 192, 192, 0.2)',
+                        tension: 0.4,
+                        fill: true
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: { legend: { display: false } },
+                    scales: { y: { beginAtZero: true, title: { display: true, text: 'UAH' } } }
+                }
+            });
+
+            new Chart(document.getElementById('paymentChart'), {
+                type: 'doughnut',
+                data: {
+                    labels: pmLabels,
+                    datasets: [{
+                        data: pmData,
+                        backgroundColor: ['#4e79a7', '#f28e2b', '#e15759'],
+                        borderWidth: 2
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: { legend: { position: 'bottom' } }
+                }
+            });
+
+            if (routeLabels.length > 0) {
+                var routeCanvas = document.createElement('canvas');
+                var container = document.createElement('div');
+                container.className = 'card mt-3';
+                var cardBody = document.createElement('div');
+                cardBody.className = 'card-body';
+                var title = document.createElement('h5');
+                title.className = 'card-title';
+                title.textContent = 'Дохід за маршрутами';
+                cardBody.appendChild(title);
+                cardBody.appendChild(routeCanvas);
+                container.appendChild(cardBody);
+                document.querySelector('.container-fluid').appendChild(container);
+
+                new Chart(routeCanvas, {
+                    type: 'bar',
+                    data: {
+                        labels: routeLabels,
+                        datasets: [{
+                            label: 'Дохід за маршрутом',
+                            data: routeData,
+                            backgroundColor: 'rgba(54, 162, 235, 0.7)',
+                            borderColor: 'rgba(54, 162, 235, 1)',
+                            borderWidth: 1
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        plugins: { legend: { display: false } },
+                        scales: { y: { beginAtZero: true, title: { display: true, text: 'UAH' } } }
+                    }
+                });
+            }
+        });
+    </script>
+}
