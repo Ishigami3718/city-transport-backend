@@ -80,6 +80,32 @@
                 <div class="col-md-3 d-grid">
                     <a asp-page="/Index" class="btn btn-outline-secondary">Скинути</a>
                 </div>
+                <div class="col-md-2">
+                    <label class="form-label">Годі з</label>
+                    <input type="number" name="hourFrom" class="form-control" min="0" max="23" value="@Model.FilterHourFrom" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Годі по</label>
+                    <input type="number" name="hourTo" class="form-control" min="0" max="23" value="@Model.FilterHourTo" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">День тижня</label>
+                    <select name="dayOfWeek" class="form-select">
+                        <option value="">Всі дні</option>
+                        @for (int d = 0; d <= 6; d++)
+                        {
+                            var dayName = d switch { 0 => "Неділя", 1 => "Понеділок", 2 => "Вівторок", 3 => "Середа", 4 => "Четвер", 5 => "П’ятниця", 6 => "Субота", _ => "" };
+                            if (Model.FilterDayOfWeek == d)
+                            {
+                                <option value="@d" selected>@dayName</option>
+                            }
+                            else
+                            {
+                                <option value="@d">@dayName</option>
+                            }
+                        }
+                    </select>
+                </div>
             </form>
         </div>
     </div>
@@ -245,6 +271,155 @@
             </div>
         </div>
     </div>
+
+    <!-- Ridership & Occupancy Analytics Section -->
+    <div class="row g-3 mb-4">
+        <div class="col-md-3">
+            <div class="card bg-info text-white">
+                <div class="card-body">
+                    <h6 class="card-title text-uppercase small">Пасажиропоток (всього)</h6>
+                    <h3 class="card-text mb-0">@Model.RidershipReport.Summary.TotalBoardings</h3>
+                    <small class="text-opacity-75">за @Model.RidershipReport.Summary.UniqueRoutes маршрутах</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card bg-secondary text-white">
+                <div class="card-body">
+                    <h6 class="card-title text-uppercase small">Пікова година</h6>
+                    <h3 class="card-text mb-0">@Model.OccupancyReport.Summary.PeakHour:00:00</h3>
+                    <small class="text-opacity-75">@Model.OccupancyReport.Summary.PeakHourBoardings посадок</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card bg-success text-white">
+                <div class="card-body">
+                    <h6 class="card-title text-uppercase small">Піковий день</h6>
+                    <h3 class="card-text mb-0">@Model.OccupancyReport.Summary.PeakDayName</h3>
+                    <small class="text-opacity-75">завантаженість</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card bg-dark text-white">
+                <div class="card-body">
+                    <h6 class="card-title text-uppercase small">Середнє на годину</h6>
+                    <h3 class="card-text mb-0">@Model.OccupancyReport.Summary.AverageOccupancyPerHour.ToString("F1")</h3>
+                    <small class="text-opacity-75">посадок / година</small>
+                </div>
+            </div>
+        </div>
+    </div>
+    </div>
+
+    <!-- Occupancy Charts -->
+    <div class="row g-3 mb-4">
+        <div class="col-lg-8">
+            <div class="card">
+                <div class="card-body">
+                    <h5 class="card-title">Завантаженість маршрутів за годинами доби</h5>
+                    <canvas id="occupancyChart" height="300"></canvas>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-4">
+            <div class="card">
+                <div class="card-body">
+                    <h5 class="card-title">Пасажиропоток за днями тижня</h5>
+                    <canvas id="dowChart" height="300"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Ridership Tables -->
+    <div class="row g-3">
+        <div class="col-lg-8">
+            <div class="card">
+                <div class="card-body">
+                    <h5 class="card-title">Деталізація пасажиропотоку за маршрутами</h5>
+                    <table class="table table-sm table-striped">
+                        <thead>
+                            <tr>
+                                <th>Маршрут</th>
+                                <th class="text-end">Посадок</th>
+                                <th class="text-end">Ділище</th>
+                                <th class="text-end">Зупинок</th>
+                                <th class="text-end">Пікова година</th>
+                                <th class="text-end">QR-валідації</th>
+                                <th class="text-end">Бортові продажі</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var route in Model.RidershipReport.RouteBreakdown)
+                            {
+                                <tr>
+                                    <td>@route.RouteNumber — @route.RouteName</td>
+                                    <td class="text-end">@route.TotalBoardings</td>
+                                    <td class="text-end">@route.SharePercentage.ToString("F1")%</td>
+                                    <td class="text-end">@route.StopCount</td>
+                                    <td class="text-end">@route.PeakHour:00:00</td>
+                                    <td class="text-end">@route.QrValidations</td>
+                                    <td class="text-end">@route.OnboardSales</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-4">
+            <div class="card">
+                <div class="card-body">
+                    <h5 class="card-title">Канали продажів</h5>
+                    <table class="table table-sm table-striped">
+                        <thead>
+                            <tr>
+                                <th>Канал</th>
+                                <th class="text-end">Посадок</th>
+                                <th class="text-end">Ділище</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var ch in Model.RidershipReport.ChannelBreakdown)
+                            {
+                                <tr>
+                                    <td>@ch.Channel</td>
+                                    <td class="text-end">@ch.Boardings</td>
+                                    <td class="text-end">@ch.SharePercentage.ToString("F1")%</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Optimization Suggestions -->
+    <div class="row g-3 mt-4">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-body">
+                    <h5 class="card-title">Рекомендації з оптимізації маршрутів</h5>
+                    <div class="row g-3">
+                        @foreach (var route in Model.RidershipReport.RouteBreakdown)
+                        {
+                            <div class="col-md-6">
+                                <div class="card border-@(route.SharePercentage > 25 ? "warning" : "light")">
+                                    <div class="card-body">
+                                        <h6 class="card-title">@route.RouteNumber — @route.RouteName</h6>
+                                        <p class="card-text small text-muted">@route.OptimizationSuggestion</p>
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
 </div>
 
 @section Scripts {
@@ -262,8 +437,12 @@
                 console.warn('Chart.js CDN failed, using fallback rendering.');
                 var dailyCanvas = document.getElementById('revenueChart');
                 var paymentCanvas = document.getElementById('paymentChart');
+                var occupancyCanvas = document.getElementById('occupancyChart');
+                var dowCanvas = document.getElementById('dowChart');
                 if (dailyCanvas) dailyCanvas.style.display = 'none';
                 if (paymentCanvas) paymentCanvas.style.display = 'none';
+                if (occupancyCanvas) occupancyCanvas.style.display = 'none';
+                if (dowCanvas) dowCanvas.style.display = 'none';
             };
             document.head.appendChild(script);
         }
@@ -348,5 +527,50 @@
                 });
             }
         });
+
+        // Occupancy by hour chart
+        var occLabels = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.OccupancyReport.HourlyBreakdown.Select(h => h.Hour + ":00")));
+        var occData = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.OccupancyReport.HourlyBreakdown.Select(h => (double)h.Boardings)));
+        var occPeak = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.OccupancyReport.HourlyBreakdown.Select(h => h.IsPeak)));
+
+        new Chart(document.getElementById('occupancyChart'), {
+            type: 'bar',
+            data: {
+                labels: occLabels,
+                datasets: [{
+                    label: 'Посадок',
+                    data: occData,
+                    backgroundColor: occPeak.map(function(isPeak) { return isPeak ? 'rgba(255, 99, 132, 0.7)' : 'rgba(54, 162, 235, 0.7)'; }),
+                    borderColor: occPeak.map(function(isPeak) { return isPeak ? 'rgba(255, 99, 132, 1)' : 'rgba(54, 162, 235, 1)'; }),
+                    borderWidth: 1
+                }]
+            },
+            options: {
+                responsive: true,
+                plugins: { legend: { display: false } },
+                scales: { y: { beginAtZero: true, title: { display: true, text: 'Посадок' } } }
+            }
+        });
+
+        // Day of week chart
+        var dowLabels = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.OccupancyReport.DayOfWeekBreakdown.Select(d => d.DayName)));
+        var dowData = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.OccupancyReport.DayOfWeekBreakdown.Select(d => (double)d.Boardings)));
+
+        new Chart(document.getElementById('dowChart'), {
+            type: 'doughnut',
+            data: {
+                labels: dowLabels,
+                datasets: [{
+                    data: dowData,
+                    backgroundColor: ['#4e79a7', '#f28e2b', '#e15759', '#76b7b2', '#59a14f', '#edc948', '#af7aa1'],
+                    borderWidth: 2
+                }]
+            },
+            options: {
+                responsive: true,
+                plugins: { legend: { position: 'bottom' } }
+            }
+        });
+    });
     </script>
 }
