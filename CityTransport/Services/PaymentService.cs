@@ -2,6 +2,8 @@ using CityTransport.Data;
 using CityTransport.DTOs.Payments;
 using CityTransport.Entities;
 using Microsoft.EntityFrameworkCore;
+using CityTransport.Utils.TicketUtils;
+
 
 namespace CityTransport.Services;
 
@@ -9,11 +11,16 @@ public class PaymentService : IPaymentService
 {
     private readonly AppDbContext _dbContext;
     private readonly ILogger<PaymentService> _logger;
+    private readonly IQRCodeGeneratorService _qrCodeGenerator;
 
-    public PaymentService(AppDbContext dbContext, ILogger<PaymentService> logger)
+    public PaymentService(
+        AppDbContext dbContext, 
+        ILogger<PaymentService> logger, 
+        IQRCodeGeneratorService qrCodeGenerator)
     {
         _dbContext = dbContext;
         _logger = logger;
+        _qrCodeGenerator = qrCodeGenerator;
     }
 
     public async Task<PaymentWebhookResponseDto> ProcessMonobankWebhookAsync(MonobankWebhookDto webhookDto)
@@ -68,14 +75,32 @@ public class PaymentService : IPaymentService
 
         order.Status = OrderStatus.Paid;
 
-        var durationMinutes = order.Tariff?.DurationMinutes ?? 60;
+        var existingTransaction = await _dbContext.Transactions
+            .FirstOrDefaultAsync(tr => tr.OrderId == order.Id);
 
+        if (existingTransaction == null)
+        {
+            var transaction = new Transaction
+            {
+                Id = Guid.NewGuid(),
+                OrderId = order.Id,
+                PaymentProvider = "Monobank",
+                ExternalTransactionId = webhookDto.InvoiceId,
+                Amount = webhookDto.Amount > 0 ? webhookDto.Amount / 100m : order.TotalAmount,
+                Status = webhookDto.Status,
+                ProcessedAt = DateTime.UtcNow
+            };
+            _dbContext.Transactions.Add(transaction);
+        }
+
+        var durationMinutes = order.Tariff?.DurationMinutes ?? 60;
+        var ticketId = Guid.NewGuid();
         var ticket = new Ticket
         {
-            Id = Guid.NewGuid(),
+            Id = ticketId,
             UserId = order.UserId,
             OrderId = order.Id,
-            QrCodePayload = Guid.NewGuid().ToString("N"), // Unique payload for mobile App QR rendering
+            QrCodePayload = _qrCodeGenerator.GenerateEncryptedPayload(ticketId.ToString()),
             Status = TicketStatus.Active,
             PurchasedAt = DateTime.UtcNow,
             ValidUntil = DateTime.UtcNow.AddMinutes(durationMinutes)

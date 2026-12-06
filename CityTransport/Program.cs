@@ -1,8 +1,11 @@
 using CityTransport.Utils.TicketUtils;
 using System.Security.Cryptography;
+using System.Security.Claims;
 using CityTransport.Data;
 using CityTransport.Entities;
 using CityTransport.Services;
+using CityTransport.Services.Payments;
+using CityTransport.Services.Transfers;
 using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -24,15 +27,24 @@ builder.Services.AddAuthentication(options =>
         ValidateAudience = true,
         ValidateLifetime = true,
         ValidateIssuerSigningKey = true,
-        ValidIssuer = builder.Configuration["Jwt:Issuer"],
-        ValidAudience = builder.Configuration["Jwt:Audience"],
-        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(builder.Configuration["Jwt:Key"]))
+        ValidIssuer = builder.Configuration["Jwt:Issuer"] ?? "CityTransportApi",
+        ValidAudience = builder.Configuration["Jwt:Audience"] ?? "CityTransportUser",
+        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(builder.Configuration["Jwt:Key"] ?? "SuperSecretKeyForJwtAuthenticationThatIsLongEnough123!")),
+        RoleClaimType = ClaimTypes.Role,
+        NameClaimType = ClaimTypes.NameIdentifier
     };
 });
+
 builder.Services.AddAuthorization(options =>
 {
-    options.AddPolicy("UserPolicy", policy => policy.RequireClaim("role", "User"));
-    options.AddPolicy("AdminPolicy", policy => policy.RequireClaim("role", "Admin"));
+    // 1. Політика для Пасажирів
+    options.AddPolicy("PassengerPolicy", policy => policy.RequireRole(UserRoles.Passenger, UserRoles.User, UserRoles.Admin, UserRoles.Carrier));
+    // 2. Політика для Контролерів / Водіїв
+    options.AddPolicy("ControllerPolicy", policy => policy.RequireRole(UserRoles.Controller, UserRoles.Driver, UserRoles.Inspector, UserRoles.Admin, UserRoles.Carrier));
+    // 3. Політика для Адміністраторів / Перевізників
+    options.AddPolicy("AdminPolicy", policy => policy.RequireRole(UserRoles.Admin, UserRoles.Carrier));
+    // Зворотна сумісність
+    options.AddPolicy("UserPolicy", policy => policy.RequireRole(UserRoles.Passenger, UserRoles.User, UserRoles.Admin, UserRoles.Carrier));
 });
 
 // Add services to the container.
@@ -46,8 +58,16 @@ builder.Services.AddScoped<IPurchaseService, PurchaseService>();
 builder.Services.AddScoped<IPaymentService, PaymentService>();
 builder.Services.AddScoped<ITicketService, TicketService>();
 builder.Services.AddScoped<ITariffService, TariffService>();
+builder.Services.AddScoped<ITransferWindowValidator, TransferWindowValidator>();
+builder.Services.AddScoped<IPaymentGateway, MonobankPaymentGateway>();
+builder.Services.AddScoped<IAuthService, AuthService>();
+builder.Services.AddScoped<IRouteService, RouteService>();
+builder.Services.AddScoped<IStopService, StopService>();
+builder.Services.AddScoped<IShiftService, ShiftService>();
+builder.Services.AddScoped<IConductorService, ConductorService>();
 
 builder.Services.Configure<CryptoSettings>(builder.Configuration.GetSection("CryptoSettings"));
+builder.Services.AddTransient<IQRCodeGeneratorService, QRCodeGeneratorService>();
 builder.Services.AddTransient<QRCodeGeneratorService>();
 
 var app = builder.Build();

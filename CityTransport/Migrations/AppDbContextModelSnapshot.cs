@@ -31,10 +31,19 @@ namespace CityTransport.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int>("PaymentMethod")
+                        .HasColumnType("integer");
+
                     b.Property<int>("Quantity")
                         .HasColumnType("integer");
 
                     b.Property<Guid?>("RouteId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ShiftId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("SoldByInspectorId")
                         .HasColumnType("uuid");
 
                     b.Property<int>("Status")
@@ -46,7 +55,7 @@ namespace CityTransport.Migrations
                     b.Property<decimal>("TotalAmount")
                         .HasColumnType("numeric");
 
-                    b.Property<Guid>("UserId")
+                    b.Property<Guid?>("UserId")
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
@@ -66,12 +75,18 @@ namespace CityTransport.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<int>("EstimatedDurationMinutes")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("text");
 
                     b.Property<string>("Number")
                         .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("RouteGeometryJson")
                         .HasColumnType("text");
 
                     b.HasKey("Id");
@@ -82,9 +97,97 @@ namespace CityTransport.Migrations
                         new
                         {
                             Id = new Guid("33333333-3333-3333-3333-333333333333"),
+                            EstimatedDurationMinutes = 0,
                             Name = "Центр - Вокзал",
                             Number = "10"
                         });
+                });
+
+            modelBuilder.Entity("CityTransport.Entities.RouteStop", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("RouteId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("StopId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StopId");
+
+                    b.HasIndex("RouteId", "Order");
+
+                    b.ToTable("RouteStops");
+                });
+
+            modelBuilder.Entity("CityTransport.Entities.Shift", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("EndedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("RouteId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("VehicleNumber")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RouteId");
+
+                    b.HasIndex("UserId", "IsActive");
+
+                    b.ToTable("Shifts");
+                });
+
+            modelBuilder.Entity("CityTransport.Entities.Stop", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<double>("Latitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("Longitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<long?>("OsmId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("TransportType")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OsmId");
+
+                    b.ToTable("Stops");
                 });
 
             modelBuilder.Entity("CityTransport.Entities.Tariff", b =>
@@ -92,6 +195,9 @@ namespace CityTransport.Migrations
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
+
+                    b.Property<bool>("AllowsTransfers")
+                        .HasColumnType("boolean");
 
                     b.Property<int>("DurationMinutes")
                         .HasColumnType("integer");
@@ -114,6 +220,7 @@ namespace CityTransport.Migrations
                         new
                         {
                             Id = new Guid("11111111-1111-1111-1111-111111111111"),
+                            AllowsTransfers = false,
                             DurationMinutes = 60,
                             IsActive = true,
                             Name = "Загальний разовий",
@@ -122,6 +229,7 @@ namespace CityTransport.Migrations
                         new
                         {
                             Id = new Guid("22222222-2222-2222-2222-222222222222"),
+                            AllowsTransfers = false,
                             DurationMinutes = 60,
                             IsActive = true,
                             Name = "Студентський разовий",
@@ -134,6 +242,12 @@ namespace CityTransport.Migrations
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
+
+                    b.Property<Guid?>("FirstRouteId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("LastValidatedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("OrderId")
                         .HasColumnType("uuid");
@@ -148,11 +262,18 @@ namespace CityTransport.Migrations
                     b.Property<int>("Status")
                         .HasColumnType("integer");
 
-                    b.Property<Guid>("UserId")
+                    b.Property<Guid?>("UserId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTime>("ValidUntil")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("ValidationCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
 
                     b.HasKey("Id");
 
@@ -162,6 +283,49 @@ namespace CityTransport.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("Tickets");
+                });
+
+            modelBuilder.Entity("CityTransport.Entities.TicketValidation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("InspectorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsSuccess")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("RouteId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ScannedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ShiftId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("TicketId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InspectorId");
+
+                    b.HasIndex("RouteId");
+
+                    b.HasIndex("ScannedAt");
+
+                    b.HasIndex("ShiftId");
+
+                    b.HasIndex("TicketId");
+
+                    b.ToTable("TicketValidations");
                 });
 
             modelBuilder.Entity("CityTransport.Entities.Transaction", b =>
@@ -216,6 +380,13 @@ namespace CityTransport.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("PasswordHash")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasColumnType("text");
+
                     b.HasKey("Id");
 
                     b.ToTable("Users");
@@ -251,13 +422,49 @@ namespace CityTransport.Migrations
 
                     b.HasOne("CityTransport.Entities.User", "User")
                         .WithMany("Orders")
-                        .HasForeignKey("UserId")
+                        .HasForeignKey("UserId");
+
+                    b.Navigation("Route");
+
+                    b.Navigation("Tariff");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("CityTransport.Entities.RouteStop", b =>
+                {
+                    b.HasOne("CityTransport.Entities.Route", "Route")
+                        .WithMany("RouteStops")
+                        .HasForeignKey("RouteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CityTransport.Entities.Stop", "Stop")
+                        .WithMany("RouteStops")
+                        .HasForeignKey("StopId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
                     b.Navigation("Route");
 
-                    b.Navigation("Tariff");
+                    b.Navigation("Stop");
+                });
+
+            modelBuilder.Entity("CityTransport.Entities.Shift", b =>
+                {
+                    b.HasOne("CityTransport.Entities.Route", "Route")
+                        .WithMany()
+                        .HasForeignKey("RouteId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CityTransport.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Route");
 
                     b.Navigation("User");
                 });
@@ -272,13 +479,43 @@ namespace CityTransport.Migrations
 
                     b.HasOne("CityTransport.Entities.User", "User")
                         .WithMany("Tickets")
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .HasForeignKey("UserId");
 
                     b.Navigation("Order");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("CityTransport.Entities.TicketValidation", b =>
+                {
+                    b.HasOne("CityTransport.Entities.User", "Inspector")
+                        .WithMany()
+                        .HasForeignKey("InspectorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CityTransport.Entities.Route", "Route")
+                        .WithMany()
+                        .HasForeignKey("RouteId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("CityTransport.Entities.Shift", "Shift")
+                        .WithMany()
+                        .HasForeignKey("ShiftId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("CityTransport.Entities.Ticket", "Ticket")
+                        .WithMany()
+                        .HasForeignKey("TicketId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Inspector");
+
+                    b.Navigation("Route");
+
+                    b.Navigation("Shift");
+
+                    b.Navigation("Ticket");
                 });
 
             modelBuilder.Entity("CityTransport.Entities.Transaction", b =>
@@ -312,6 +549,16 @@ namespace CityTransport.Migrations
                     b.Navigation("Ticket");
 
                     b.Navigation("Transaction");
+                });
+
+            modelBuilder.Entity("CityTransport.Entities.Route", b =>
+                {
+                    b.Navigation("RouteStops");
+                });
+
+            modelBuilder.Entity("CityTransport.Entities.Stop", b =>
+                {
+                    b.Navigation("RouteStops");
                 });
 
             modelBuilder.Entity("CityTransport.Entities.User", b =>

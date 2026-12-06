@@ -1,0 +1,1305 @@
+@page
+@model CityTransport.Pages.MapModel
+@{
+    ViewData["Title"] = "Карта маршрутів";
+}
+
+<style>
+    #map {
+        height: 75vh;
+        width: 100%;
+        border-radius: 8px;
+        border: 1px solid #dee2e6;
+    }
+    .route-legend { max-height: 300px; overflow-y: auto; }
+    .stop-badge { font-size: 0.75rem; }
+    .mode-active { background-color: #0d6efd !important; color: white !important; }
+    .selected-stop-item {
+        background-color: #f8f9fa;
+        border: 1px solid #e9ecef;
+        border-radius: 4px;
+        padding: 5px 8px;
+        margin-bottom: 4px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+    .selected-stop-item:hover { background-color: #eef2f7; }
+    .btn-xs { padding: 1px 5px; font-size: 0.75rem; }
+    .osrm-badge { font-size: 0.75rem; }
+    .route-stop-num-icon {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+</style>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+<div class="container-fluid px-2">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <h2 class="mb-0">🗺 Карта маршрутів CityTransport</h2>
+        <div class="badge bg-light text-dark border p-2">
+            Зупинок у базі: <span id="stops-count-val" class="fw-bold text-primary">0</span>
+        </div>
+    </div>
+
+    <!-- Mode navigation buttons -->
+    <div class="btn-group mb-3" role="group">
+        <button type="button" id="btn-view" class="btn btn-outline-primary mode-active" onclick="setMode('view')">👁 Перегляд</button>
+        <button type="button" id="btn-plan" class="btn btn-outline-success" onclick="setMode('plan')">✏️ Планування</button>
+        <button type="button" id="btn-search" class="btn btn-outline-info" onclick="setMode('search')">🔍 Пошук маршруту</button>
+    </div>
+
+    <div class="row g-3">
+        <!-- Map container -->
+        <div class="col-md-8 col-lg-8">
+            <div id="map"></div>
+            <div id="map-notice" class="small mt-1 text-muted"></div>
+        </div>
+
+        <!-- Sidebar panels -->
+        <div class="col-md-4 col-lg-4">
+            <!-- 1. VIEW PANEL -->
+            <div id="view-panel" style="display: block;">
+                <h5>Маршрути міста</h5>
+                <div id="route-legend" class="route-legend">
+                    <p class="text-muted small">Завантаження маршрутів...</p>
+                </div>
+            </div>
+
+            <!-- 2. PLAN PANEL -->
+            <div id="plan-panel" style="display: none;">
+                <!-- Sub-tabs: Зупинки / Формування -->
+                <div class="btn-group w-100 mb-3" role="group">
+                    <button type="button" class="btn btn-sm btn-primary" id="subtab-stops-btn" onclick="setPlanSubTab('stops')">
+                        📌 Зупинки
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-primary" id="subtab-route-btn" onclick="setPlanSubTab('route')">
+                        🚍 Формування маршруту
+                    </button>
+                </div>
+
+                <!-- ПІДРОЗДІЛ А: «Зупинки» -->
+                <div id="plan-section-stops" style="display: block;">
+                    <!-- Overpass API Import Card -->
+                    <div class="card mb-3 border-primary shadow-sm">
+                        <div class="card-header bg-primary text-white py-2">
+                            <h6 class="mb-0">📥 Імпорт зупинок з OpenStreetMap</h6>
+                        </div>
+                        <div class="card-body p-2">
+                            <p class="text-muted small mb-2">
+                                Завантажує реальні зупинки для поточної видимої області карти через Overpass API та зберігає їх у БД.
+                            </p>
+                            <button type="button" class="btn btn-primary btn-sm w-100 mb-1" id="btn-overpass-import" onclick="importStopsFromOverpass()">
+                                📥 Завантажити зупинки з карти
+                            </button>
+                            <div id="overpass-status" class="small mt-1"></div>
+                        </div>
+                    </div>
+
+                    <!-- Manual Stop Creation Card -->
+                    <div class="card border-success shadow-sm">
+                        <div class="card-header bg-success text-white py-2">
+                            <h6 class="mb-0">➕ Створити зупинку вручну</h6>
+                        </div>
+                        <div class="card-body p-2">
+                            <div class="mb-2">
+                                <label class="form-label small mb-1 fw-bold">Назва зупинки</label>
+                                <input id="manual-stop-name" type="text" class="form-control form-control-sm" placeholder="напр. вул. Зелена" />
+                            </div>
+                            <div class="row g-1 mb-2">
+                                <div class="col-6">
+                                    <label class="form-label small mb-0 fw-bold">Широта (Lat)</label>
+                                    <input id="manual-stop-lat" type="number" step="0.00001" class="form-control form-control-sm" placeholder="49.84..." />
+                                </div>
+                                <div class="col-6">
+                                    <label class="form-label small mb-0 fw-bold">Довгота (Lng)</label>
+                                    <input id="manual-stop-lng" type="number" step="0.00001" class="form-control form-control-sm" placeholder="24.03..." />
+                                </div>
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label small mb-1 fw-bold">Тип транспорту</label>
+                                <select id="manual-stop-type" class="form-select form-select-sm">
+                                    <option value="bus">Автобус</option>
+                                    <option value="tram">Трамвай</option>
+                                    <option value="trolleybus">Тролейбус</option>
+                                    <option value="public_transport">Усі види транспорту</option>
+                                </select>
+                            </div>
+                            <div class="d-flex gap-2 mb-2">
+                                <button type="button" id="btn-pick-coord" class="btn btn-outline-secondary btn-sm flex-grow-1" onclick="togglePickCoordMode()">
+                                    📍 Вказати на карті
+                                </button>
+                                <button type="button" class="btn btn-success btn-sm flex-grow-1" onclick="saveManualStop()">
+                                    💾 Зберегти
+                                </button>
+                            </div>
+                            <div id="manual-stop-status" class="small"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ПІДРОЗДІЛ Б: «Формування маршруту» -->
+                <div id="plan-section-route" style="display: none;">
+                    <div class="card border-primary shadow-sm mb-3">
+                        <div class="card-header bg-primary text-white py-2">
+                            <h6 class="mb-0">🚍 Конструктор та редагування маршруту</h6>
+                        </div>
+                        <div class="card-body p-2">
+                            <!-- Вибір існуючого маршруту або створення нового -->
+                            <div class="mb-3 p-2 bg-light border rounded">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <label class="form-label small mb-0 fw-bold">🎯 Виберіть маршрут:</label>
+                                    <button type="button" id="btn-cancel-edit" class="btn btn-outline-secondary btn-sm py-0 px-2" style="display: none;" onclick="resetRouteFormToCreate()">
+                                        ➕ Створити новий
+                                    </button>
+                                </div>
+                                <select id="plan-existing-routes-select" class="form-select form-select-sm" onchange="onSelectExistingRoute(this.value)">
+                                    <option value="">➕ Створити новий маршрут</option>
+                                </select>
+                                <div id="route-mode-badge" class="mt-1 small">
+                                    <span class="badge bg-secondary">Режим: Створення нового маршруту</span>
+                                </div>
+                            </div>
+
+                            <p class="text-muted small mb-2">
+                                Додавайте зупинки <b>кліком по карті</b> або <b>оберіть зі списку</b> нижче.
+                            </p>
+
+                            <!-- Add stop from select dropdown -->
+                            <div class="mb-2">
+                                <label class="form-label small mb-1 fw-bold">Вибрати зі списку зупинок:</label>
+                                <div class="input-group input-group-sm">
+                                    <select id="plan-stops-select" class="form-select form-select-sm">
+                                        <option value="">-- Оберіть зупинку --</option>
+                                    </select>
+                                    <button class="btn btn-primary" type="button" onclick="addStopFromSelect()">➕</button>
+                                </div>
+                            </div>
+
+                            <label class="form-label small mb-1 fw-bold">Обрані зупинки маршруту:</label>
+                            <div id="selected-stops-container" class="mb-2 border rounded p-1 bg-light" style="max-height: 180px; overflow-y: auto;">
+                                <span class="text-muted small p-1 d-block">Жодної зупинки ще не обрано.</span>
+                            </div>
+
+                            <div id="osrm-routing-status" class="mb-2"></div>
+
+                            <div class="mb-2">
+                                <label class="form-label small mb-0 fw-bold">Номер маршруту</label>
+                                <input id="plan-number" type="text" class="form-control form-control-sm" placeholder="напр. 3A або 42" />
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label small mb-0 fw-bold">Назва (звідки – куди)</label>
+                                <input id="plan-name" type="text" class="form-control form-control-sm" placeholder="напр. Центр – Сихів" />
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label small mb-0 fw-bold">Орієнт. час (хв)</label>
+                                <input id="plan-duration" type="number" class="form-control form-control-sm" value="25" min="1" />
+                            </div>
+                            <div class="mb-2">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <label class="form-label text-muted small mb-0">JWT токен (Carrier / Admin)</label>
+                                    <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" style="font-size: 0.75rem;" onclick="fetchQuickAdminToken()" title="Автоматично отримати тестовий JWT токен ролі Admin через API">
+                                        ⚡ Взяти тестовий токен Admin
+                                    </button>
+                                </div>
+                                <input id="plan-token" type="password" class="form-control form-control-sm" placeholder="Bearer токен..." />
+                            </div>
+
+                            <div class="d-grid gap-1 mt-2">
+                                <button type="button" id="btn-save-route" class="btn btn-success btn-sm" onclick="saveRoute()">💾 Зберегти маршрут</button>
+                                <div class="d-flex gap-1">
+                                    <button type="button" class="btn btn-outline-secondary btn-sm flex-grow-1" onclick="clearSelectedRouteStops()">🗑 Очистити зупинки</button>
+                                    <button type="button" id="btn-delete-route" class="btn btn-outline-danger btn-sm" style="display: none;" onclick="deleteCurrentRoute()">❌ Видалити</button>
+                                </div>
+                            </div>
+                            <div id="plan-message" class="mt-2"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3. SEARCH PANEL -->
+            <div id="search-panel" style="display: none;">
+                <h5>🔍 Пошук маршруту</h5>
+                <p class="text-muted small">Натисніть на карті точку відправлення, потім точку призначення</p>
+                <div class="mb-2">
+                    <label class="form-label text-success small mb-0 fw-bold">📍 Відправлення</label>
+                    <input id="search-from-display" type="text" class="form-control form-control-sm" readonly placeholder="Оберіть на карті..." />
+                </div>
+                <div class="mb-2">
+                    <label class="form-label text-danger small mb-0 fw-bold">🏁 Призначення</label>
+                    <input id="search-to-display" type="text" class="form-control form-control-sm" readonly placeholder="Оберіть на карті..." />
+                </div>
+                <button type="button" class="btn btn-info btn-sm w-100 mb-2 text-white" onclick="performSearch()">🔍 Знайти маршрути</button>
+                <div id="search-results"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+    // ── Global State ──────────────────────────────────────────────
+    const ROUTE_COLORS = ['#e41a1c','#377eb8','#4daf4a','#984ea3','#ff7f00','#a65628','#f781bf','#999999'];
+    let map;
+    let currentMode = 'view';             // 'view' | 'plan' | 'search'
+    let planSubTab = 'stops';            // 'stops' | 'route'
+    let isPickingCoord = false;          // true when picking lat/lng for manual stop
+
+    // Data State
+    let allCatalogStops = [];            // Full list of stops from /api/v1/stops
+    let selectedRouteStops = [];         // [{ id, name, latitude, longitude, transportType }]
+    let allRoutesData = [];              // Full list of routes from /api/v1/routes
+    let editingRouteId = null;           // Guid if editing an existing route, null if creating
+    let currentRouteGeometry = null;     // Stored GeoJSON geometry object (LineString)
+
+    // Map Layers
+    let routeLayers = [];                // lines and markers for view mode
+    let catalogStopMarkers = [];         // all DB stops on map
+    let selectedStopsBadgesLayer = null; // numbered badges (1, 2, 3...) for chosen stops
+    let manualTempMarker = null;         // marker for manual stop coordinate picker
+    let planRouteLayer = null;           // OSRM GeoJSON or fallback Polyline
+    let searchFromMarker = null, searchToMarker = null;
+    let searchFromLatLng = null, searchToLatLng = null;
+    let searchResultLayers = [];
+    let searchStep = 0;
+
+    // ── Init ──────────────────────────────────────────────────────
+    document.addEventListener('DOMContentLoaded', () => {
+        map = L.map('map').setView([49.842, 24.031], 13);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+            maxZoom: 19
+        }).addTo(map);
+
+        selectedStopsBadgesLayer = L.layerGroup().addTo(map);
+        map.on('click', onMapClick);
+
+        const savedToken = localStorage.getItem('jwt_token');
+        if (savedToken && document.getElementById('plan-token')) {
+            document.getElementById('plan-token').value = savedToken;
+        }
+
+        loadAllRoutes();
+        loadCatalogStops();
+    });
+
+    async function fetchQuickAdminToken() {
+        try {
+            const resp = await fetch('/api/Auth/test-token?role=Admin');
+            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+            const data = await resp.json();
+            if (data.token) {
+                const input = document.getElementById('plan-token');
+                if (input) input.value = data.token;
+                localStorage.setItem('jwt_token', data.token);
+                const msgEl = document.getElementById('plan-message');
+                if (msgEl) {
+                    msgEl.innerHTML = '<div class="alert alert-success p-2 small">⚡ Тестовий токен Admin успішно підтягнуто!</div>';
+                    setTimeout(() => { msgEl.innerHTML = ''; }, 3000);
+                }
+            }
+        } catch (err) {
+            alert('Не вдалося отримати токен: ' + err.message);
+        }
+    }
+
+    // ── Mode Switching ────────────────────────────────────────────
+    function setMode(mode) {
+        currentMode = mode;
+
+        document.getElementById('view-panel').style.display = (mode === 'view') ? 'block' : 'none';
+        document.getElementById('plan-panel').style.display = (mode === 'plan') ? 'block' : 'none';
+        document.getElementById('search-panel').style.display = (mode === 'search') ? 'block' : 'none';
+
+        ['view', 'plan', 'search'].forEach(m => {
+            const btn = document.getElementById('btn-' + m);
+            if (btn) btn.classList.toggle('mode-active', m === mode);
+        });
+
+        stopCoordPickMode();
+
+        if (mode === 'view') {
+            clearSearchMarkers();
+            clearPlanLayer();
+            hideCatalogStops();
+            selectedStopsBadgesLayer.clearLayers();
+            showRouteLines();
+            document.getElementById('map-notice').innerHTML = '';
+        } else if (mode === 'plan') {
+            clearSearchMarkers();
+            hideRouteLines();
+            showCatalogStops();
+            setPlanSubTab(planSubTab);
+        } else if (mode === 'search') {
+            clearPlanLayer();
+            hideCatalogStops();
+            selectedStopsBadgesLayer.clearLayers();
+            showRouteLines();
+            searchStep = 0;
+            searchFromLatLng = null;
+            searchToLatLng = null;
+            document.getElementById('map-notice').innerHTML =
+                '<span class="text-info">ℹ️ Режим пошуку: оберіть точку відправлення та точку призначення на карті.</span>';
+        }
+    }
+
+    function setPlanSubTab(tab) {
+        planSubTab = tab;
+        const stopsBtn = document.getElementById('subtab-stops-btn');
+        const routeBtn = document.getElementById('subtab-route-btn');
+
+        if (tab === 'stops') {
+            stopsBtn.className = 'btn btn-sm btn-primary';
+            routeBtn.className = 'btn btn-sm btn-outline-primary';
+            document.getElementById('plan-section-stops').style.display = 'block';
+            document.getElementById('plan-section-route').style.display = 'none';
+            stopCoordPickMode();
+            document.getElementById('map-notice').innerHTML =
+                '<span class="text-muted">ℹ️ Підрозділ «Зупинки»: імпортуйте зупинки через Overpass або створіть власну вручну.</span>';
+        } else {
+            stopsBtn.className = 'btn btn-sm btn-outline-primary';
+            routeBtn.className = 'btn btn-sm btn-primary';
+            document.getElementById('plan-section-stops').style.display = 'none';
+            document.getElementById('plan-section-route').style.display = 'block';
+            stopCoordPickMode();
+            document.getElementById('map-notice').innerHTML =
+                '<span class="text-primary fw-bold">ℹ️ Підрозділ «Формування маршруту»: клікайте по зупинках на карті або обирайте зі списку.</span>';
+        }
+    }
+
+    // ── Map Click Handler ─────────────────────────────────────────
+    function onMapClick(e) {
+        if (currentMode === 'plan') {
+            if (isPickingCoord) {
+                document.getElementById('manual-stop-lat').value = e.latlng.lat.toFixed(6);
+                document.getElementById('manual-stop-lng').value = e.latlng.lng.toFixed(6);
+
+                if (manualTempMarker) map.removeLayer(manualTempMarker);
+                manualTempMarker = L.marker(e.latlng, { icon: greenIcon() }).addTo(map)
+                    .bindPopup('Обрані координати для нової зупинки').openPopup();
+
+                stopCoordPickMode();
+                document.getElementById('manual-stop-status').innerHTML =
+                    '<span class="text-success small fw-bold">Координати встановлено! Заповніть назву та натисніть «Зберегти».</span>';
+            }
+            // In route planning sub-tab, clicking empty map does NOT create stops
+        } else if (currentMode === 'search') {
+            handleSearchClick(e.latlng);
+        }
+    }
+
+    // ── ПІДРОЗДІЛ А: Довідник та імпорт зупинок ───────────────────
+    async function loadCatalogStops() {
+        try {
+            const resp = await fetch('/api/v1/stops');
+            if (!resp.ok) return;
+            allCatalogStops = await resp.json();
+            document.getElementById('stops-count-val').innerText = allCatalogStops.length;
+
+            updateStopsSelectDropdown();
+            renderCatalogStopsOnMap();
+        } catch (err) {
+            console.error('Помилка завантаження зупинок:', err);
+        }
+    }
+
+    function updateStopsSelectDropdown() {
+        const select = document.getElementById('plan-stops-select');
+        if (!select) return;
+
+        const currentVal = select.value;
+        select.innerHTML = '<option value="">-- Оберіть зупинку зі списку --</option>';
+
+        allCatalogStops.forEach(s => {
+            const opt = document.createElement('option');
+            opt.value = s.id;
+            opt.textContent = `${s.name} (${s.transportType || 'зупинка'})`;
+            select.appendChild(opt);
+        });
+
+        select.value = currentVal;
+    }
+
+    function renderCatalogStopsOnMap() {
+        catalogStopMarkers.forEach(m => map.removeLayer(m));
+        catalogStopMarkers = [];
+
+        allCatalogStops.forEach(stop => {
+            const isSelected = selectedRouteStops.some(s => s.id === stop.id);
+            const marker = L.circleMarker([stop.latitude, stop.longitude], {
+                radius: isSelected ? 8 : 6,
+                color: isSelected ? '#198754' : '#0d6efd',
+                fillColor: isSelected ? '#198754' : '#ffffff',
+                fillOpacity: 0.9,
+                weight: isSelected ? 3 : 2
+            });
+
+            marker.bindTooltip(stop.name, { permanent: false, direction: 'top' });
+
+            marker.on('click', (ev) => {
+                L.DomEvent.stopPropagation(ev);
+                if (currentMode === 'plan' && planSubTab === 'route') {
+                    addStopToRoute(stop);
+                } else {
+                    const popupDiv = document.createElement('div');
+                    popupDiv.innerHTML = `
+                        <b>${escapeHtml(stop.name)}</b><br>
+                        <small class="text-muted">Тип: ${escapeHtml(stop.transportType || 'громадський')}<br>
+                        ${stop.latitude.toFixed(5)}, ${stop.longitude.toFixed(5)}</small><br>
+                    `;
+                    const addBtn = document.createElement('button');
+                    addBtn.className = 'btn btn-primary btn-sm mt-1 w-100';
+                    addBtn.innerText = '➕ Додати до маршруту';
+                    addBtn.onclick = () => {
+                        addStopToRoute(stop);
+                        setPlanSubTab('route');
+                        map.closePopup();
+                    };
+                    popupDiv.appendChild(addBtn);
+
+                    marker.bindPopup(popupDiv).openPopup();
+                }
+            });
+
+            if (currentMode === 'plan') {
+                marker.addTo(map);
+            }
+            catalogStopMarkers.push(marker);
+        });
+    }
+
+    function hideCatalogStops() { catalogStopMarkers.forEach(m => map.removeLayer(m)); }
+    function showCatalogStops() { catalogStopMarkers.forEach(m => m.addTo(map)); }
+
+    // ── Overpass API Import ───────────────────────────────────────
+    async function importStopsFromOverpass() {
+        const statusEl = document.getElementById('overpass-status');
+        const btn = document.getElementById('btn-overpass-import');
+        const bounds = map.getBounds();
+
+        const south = bounds.getSouth().toFixed(5);
+        const west = bounds.getWest().toFixed(5);
+        const north = bounds.getNorth().toFixed(5);
+        const east = bounds.getEast().toFixed(5);
+
+        btn.disabled = true;
+        statusEl.innerHTML = '<span class="text-primary"><span class="spinner-border spinner-border-sm me-1"></span> Запит до Overpass API...</span>';
+
+        const query = `[out:json][timeout:25];
+(
+  node["highway"="bus_stop"](${south},${west},${north},${east});
+  node["public_transport"="platform"](${south},${west},${north},${east});
+  node["public_transport"="stop_position"](${south},${west},${north},${east});
+);
+out body;`;
+
+        try {
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 25000);
+
+            const overpassResp = await fetch('https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(query), {
+                signal: controller.signal
+            });
+            clearTimeout(timeoutId);
+
+            if (!overpassResp.ok) throw new Error('Overpass API повернув статус ' + overpassResp.status);
+            const data = await overpassResp.json();
+
+            if (!data.elements || data.elements.length === 0) {
+                statusEl.innerHTML = '<span class="text-warning">⚠️ У видимій області карти зупинок не знайдено. Змініть масштаб або центр карти.</span>';
+                btn.disabled = false;
+                return;
+            }
+
+            statusEl.innerHTML = `<span class="text-primary"><span class="spinner-border spinner-border-sm me-1"></span> Знайдено ${data.elements.length} об'єктів. Збереження в базу даних...</span>`;
+
+            const payload = {
+                stops: data.elements.map(el => {
+                    const tags = el.tags || {};
+                    const name = tags.name || tags['name:uk'] || tags['name:en'] || tags.ref || `Зупинка #${el.id}`;
+                    let tType = 'bus';
+                    if (tags.tram === 'yes' || tags.railway === 'tram_stop') tType = 'tram';
+                    else if (tags.trolleybus === 'yes') tType = 'trolleybus';
+
+                    return {
+                        name: name,
+                        latitude: el.lat,
+                        longitude: el.lon,
+                        osmId: el.id,
+                        transportType: tType
+                    };
+                })
+            };
+
+            const backendResp = await fetch('/api/v1/stops/import', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            if (!backendResp.ok) throw new Error('Помилка сервера ' + backendResp.status);
+            const res = await backendResp.json();
+
+            statusEl.innerHTML = `<span class="text-success fw-bold">✅ Імпортовано: ${res.importedCount} нових зупинок (пропущено ${res.skippedDuplicatesCount} дублікатів).</span>`;
+            await loadCatalogStops();
+        } catch (err) {
+            console.error('Overpass import error:', err);
+            statusEl.innerHTML = `<span class="text-danger">⚠️ Помилка імпорту: ${err.message}. Спробуйте ще раз пізніше.</span>`;
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
+    // ── Створення зупинки вручну ─────────────────────────────────
+    function togglePickCoordMode() {
+        isPickingCoord = !isPickingCoord;
+        const btn = document.getElementById('btn-pick-coord');
+        const statusEl = document.getElementById('manual-stop-status');
+        if (isPickingCoord) {
+            btn.className = 'btn btn-warning btn-sm flex-grow-1';
+            btn.innerText = '🎯 Клікніть по карті';
+            statusEl.innerHTML = '<span class="text-warning small">Режим вибору: клікніть по карті в точці нової зупинки.</span>';
+        } else {
+            stopCoordPickMode();
+            statusEl.innerHTML = '';
+        }
+    }
+
+    function stopCoordPickMode() {
+        isPickingCoord = false;
+        const btn = document.getElementById('btn-pick-coord');
+        if (btn) {
+            btn.className = 'btn btn-outline-secondary btn-sm flex-grow-1';
+            btn.innerText = '📍 Вказати на карті';
+        }
+    }
+
+    async function saveManualStop() {
+        const nameInput = document.getElementById('manual-stop-name');
+        const latInput = document.getElementById('manual-stop-lat');
+        const lngInput = document.getElementById('manual-stop-lng');
+        const typeInput = document.getElementById('manual-stop-type');
+        const statusEl = document.getElementById('manual-stop-status');
+
+        const name = nameInput.value.trim();
+        const lat = parseFloat(latInput.value);
+        const lng = parseFloat(lngInput.value);
+        const type = typeInput.value;
+
+        if (!name) {
+            statusEl.innerHTML = '<span class="text-danger small">Введіть назву зупинки!</span>';
+            return;
+        }
+        if (isNaN(lat) || isNaN(lng)) {
+            statusEl.innerHTML = '<span class="text-danger small">Вкажіть коректні координати (або натисніть «Вказати на карті»)!</span>';
+            return;
+        }
+
+        statusEl.innerHTML = '<span class="text-primary small">Збереження...</span>';
+
+        try {
+            const resp = await fetch('/api/v1/stops', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name, latitude: lat, longitude: lng, transportType: type })
+            });
+
+            if (!resp.ok) throw new Error('Помилка сервера HTTP ' + resp.status);
+            const saved = await resp.json();
+
+            statusEl.innerHTML = `<span class="text-success small fw-bold">✅ Зупинку «${escapeHtml(saved.name)}» збережено!</span>`;
+            nameInput.value = '';
+            latInput.value = '';
+            lngInput.value = '';
+            if (manualTempMarker) { map.removeLayer(manualTempMarker); manualTempMarker = null; }
+
+            await loadCatalogStops();
+        } catch (err) {
+            statusEl.innerHTML = `<span class="text-danger small">Помилка: ${err.message}</span>`;
+        }
+    }
+
+    // ── ПІДРОЗДІЛ Б: Формування маршруту ─────────────────────────
+    function addStopFromSelect() {
+        const select = document.getElementById('plan-stops-select');
+        const stopId = select.value;
+        if (!stopId) return;
+
+        const stop = allCatalogStops.find(s => s.id === stopId);
+        if (stop) {
+            addStopToRoute(stop);
+            map.panTo([stop.latitude, stop.longitude]);
+        }
+    }
+
+    function addStopToRoute(stop) {
+        if (selectedRouteStops.length > 0 && selectedRouteStops[selectedRouteStops.length - 1].id === stop.id) {
+            return; // don't add identical stop back-to-back
+        }
+
+        selectedRouteStops.push({
+            id: stop.id,
+            name: stop.name,
+            latitude: stop.latitude,
+            longitude: stop.longitude,
+            transportType: stop.transportType
+        });
+
+        renderSelectedStopsList();
+        buildOsrmRouteLine();
+    }
+
+    function moveStopOrder(index, direction) {
+        const targetIndex = index + direction;
+        if (targetIndex < 0 || targetIndex >= selectedRouteStops.length) return;
+
+        const temp = selectedRouteStops[index];
+        selectedRouteStops[index] = selectedRouteStops[targetIndex];
+        selectedRouteStops[targetIndex] = temp;
+
+        renderSelectedStopsList();
+        buildOsrmRouteLine();
+    }
+
+    function removeStopFromRoute(index) {
+        selectedRouteStops.splice(index, 1);
+        renderSelectedStopsList();
+        buildOsrmRouteLine();
+    }
+
+    function clearSelectedRouteStops() {
+        selectedRouteStops = [];
+        renderSelectedStopsList();
+        clearPlanLayer();
+        document.getElementById('plan-message').innerHTML = '';
+        document.getElementById('osrm-routing-status').innerHTML = '';
+    }
+
+    function renderSelectedStopsList() {
+        const container = document.getElementById('selected-stops-container');
+        if (!selectedRouteStops.length) {
+            container.innerHTML = '<span class="text-muted small p-1 d-block">Жодної зупинки ще не обрано.</span>';
+        } else {
+            container.innerHTML = selectedRouteStops.map((s, idx) => `
+                <div class="selected-stop-item">
+                    <div class="text-truncate" style="max-width: 170px;">
+                        <span class="badge bg-primary me-1">${idx + 1}</span>
+                        <span class="small fw-bold" title="${escapeHtml(s.name)}">${escapeHtml(s.name)}</span>
+                    </div>
+                    <div>
+                        <button type="button" class="btn btn-outline-secondary btn-xs" onclick="moveStopOrder(${idx}, -1)" ${idx === 0 ? 'disabled' : ''}>▲</button>
+                        <button type="button" class="btn btn-outline-secondary btn-xs" onclick="moveStopOrder(${idx}, 1)" ${idx === selectedRouteStops.length - 1 ? 'disabled' : ''}>▼</button>
+                        <button type="button" class="btn btn-outline-danger btn-xs" onclick="removeStopFromRoute(${idx})">✕</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // Render numbered badges on top of chosen stops
+        selectedStopsBadgesLayer.clearLayers();
+        selectedRouteStops.forEach((s, idx) => {
+            L.marker([s.latitude, s.longitude], {
+                icon: createNumberIcon(idx + 1),
+                interactive: false
+            }).addTo(selectedStopsBadgesLayer);
+        });
+
+        // Re-render catalog markers with selection highlight
+        renderCatalogStopsOnMap();
+    }
+
+    // ── OSRM Routing with Fallback ────────────────────────────────
+    async function buildOsrmRouteLine() {
+        clearPlanLayer();
+        const statusEl = document.getElementById('osrm-routing-status');
+
+        if (selectedRouteStops.length < 2) {
+            currentRouteGeometry = null;
+            if (statusEl) statusEl.innerHTML = '';
+            return;
+        }
+
+        if (statusEl) {
+            statusEl.innerHTML = '<span class="text-muted small"><span class="spinner-border spinner-border-sm me-1"></span> Побудова лінії по дорогах (OSRM)...</span>';
+        }
+
+        const coordString = selectedRouteStops.map(s => `${s.longitude},${s.latitude}`).join(';');
+        const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${coordString}?overview=full&geometries=geojson`;
+
+        try {
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 6000);
+
+            const resp = await fetch(osrmUrl, { signal: controller.signal });
+            clearTimeout(timeoutId);
+
+            if (!resp.ok) throw new Error('OSRM повернув статус ' + resp.status);
+            const data = await resp.json();
+
+            if (data.code !== 'Ok' || !data.routes || !data.routes.length) {
+                throw new Error('OSRM не зміг побудувати шлях: ' + (data.message || ''));
+            }
+
+            const bestRoute = data.routes[0];
+            currentRouteGeometry = bestRoute.geometry;
+
+            planRouteLayer = L.geoJSON(currentRouteGeometry, {
+                style: { color: '#0d6efd', weight: 5, opacity: 0.85 }
+            }).addTo(map);
+
+            const durationMin = Math.max(1, Math.round(bestRoute.duration / 60));
+            const distanceKm = (bestRoute.distance / 1000).toFixed(1);
+            document.getElementById('plan-duration').value = durationMin;
+
+            if (statusEl) {
+                statusEl.innerHTML = `
+                    <div class="alert alert-success p-1 mb-1 osrm-badge">
+                        ✅ <b>OSRM:</b> шлях ${distanceKm} км, ~${durationMin} хв
+                    </div>`;
+            }
+        } catch (err) {
+            console.warn('OSRM routing failed, fallback to polyline:', err.message);
+
+            currentRouteGeometry = {
+                type: 'LineString',
+                coordinates: selectedRouteStops.map(s => [s.longitude, s.latitude])
+            };
+
+            const latlngs = selectedRouteStops.map(s => [s.latitude, s.longitude]);
+            planRouteLayer = L.polyline(latlngs, {
+                color: '#fd7e14',
+                weight: 4,
+                dashArray: '6, 6',
+                opacity: 0.9
+            }).addTo(map);
+
+            if (statusEl) {
+                statusEl.innerHTML = `
+                    <div class="alert alert-warning p-1 mb-1 osrm-badge">
+                        ⚠️ <b>Fallback:</b> OSRM недоступний (${err.message}). Відображено пряму лінію.
+                    </div>`;
+            }
+        }
+    }
+
+    function clearPlanLayer() {
+        if (planRouteLayer) {
+            map.removeLayer(planRouteLayer);
+            planRouteLayer = null;
+        }
+    }
+
+    // ── Маршрути: Вибір для редагування та створення ───────────────
+    function populateExistingRoutesDropdown(routes) {
+        const select = document.getElementById('plan-existing-routes-select');
+        if (!select) return;
+
+        const currentVal = select.value;
+        select.innerHTML = '<option value="">➕ Створити новий маршрут</option>' +
+            routes.map(r => `<option value="${r.id}">№${escapeHtml(r.number)} — ${escapeHtml(r.name)} (${r.stops ? r.stops.length : 0} зуп.)</option>`).join('');
+
+        if (editingRouteId && routes.some(r => r.id === editingRouteId)) {
+            select.value = editingRouteId;
+        } else if (currentVal && routes.some(r => r.id === currentVal)) {
+            select.value = currentVal;
+        }
+    }
+
+    function onSelectExistingRoute(routeId) {
+        if (!routeId) {
+            resetRouteFormToCreate();
+            return;
+        }
+
+        const route = allRoutesData.find(r => r.id === routeId);
+        if (route) {
+            loadRouteForEditing(route);
+        } else {
+            fetchRouteAndLoadForEditing(routeId);
+        }
+    }
+
+    async function fetchRouteAndLoadForEditing(routeId) {
+        try {
+            const resp = await fetch(`/api/v1/routes/${routeId}`);
+            if (!resp.ok) throw new Error('Маршрут не знайдено');
+            const route = await resp.json();
+            loadRouteForEditing(route);
+        } catch (err) {
+            alert('Помилка завантаження маршруту: ' + err.message);
+            resetRouteFormToCreate();
+        }
+    }
+
+    function startEditingRoute(routeId) {
+        setMode('plan');
+        setPlanSubTab('route');
+        const select = document.getElementById('plan-existing-routes-select');
+        if (select) select.value = routeId;
+        onSelectExistingRoute(routeId);
+    }
+
+    function loadRouteForEditing(route) {
+        editingRouteId = route.id;
+
+        const badge = document.getElementById('route-mode-badge');
+        if (badge) {
+            badge.innerHTML = `<span class="badge bg-warning text-dark">Режим: Редагування №${escapeHtml(route.number)}</span>`;
+        }
+        const cancelBtn = document.getElementById('btn-cancel-edit');
+        if (cancelBtn) cancelBtn.style.display = 'inline-block';
+
+        const saveBtn = document.getElementById('btn-save-route');
+        if (saveBtn) saveBtn.innerHTML = `💾 Зберегти зміни (№${escapeHtml(route.number)})`;
+
+        const delBtn = document.getElementById('btn-delete-route');
+        if (delBtn) delBtn.style.display = 'inline-block';
+
+        document.getElementById('plan-number').value = route.number || '';
+        document.getElementById('plan-name').value = route.name || '';
+        document.getElementById('plan-duration').value = route.estimatedDurationMinutes || 25;
+
+        // Load stops in order
+        selectedRouteStops = (route.stops || []).map(s => ({
+            id: s.id,
+            name: s.name,
+            latitude: s.latitude,
+            longitude: s.longitude,
+            transportType: s.transportType
+        }));
+        renderSelectedStopsList();
+
+        clearPlanLayer();
+        if (route.routeGeometryJson) {
+            try {
+                currentRouteGeometry = typeof route.routeGeometryJson === 'string'
+                    ? JSON.parse(route.routeGeometryJson)
+                    : route.routeGeometryJson;
+
+                planRouteLayer = L.geoJSON(currentRouteGeometry, {
+                    style: { color: '#0d6efd', weight: 5, opacity: 0.85 }
+                }).addTo(map);
+
+                const statusEl = document.getElementById('osrm-routing-status');
+                if (statusEl) {
+                    statusEl.innerHTML = '<div class="alert alert-info p-1 mb-1 osrm-badge">ℹ️ Завантажено збережену дорожню геометрію маршруту</div>';
+                }
+
+                if (planRouteLayer.getBounds && planRouteLayer.getBounds().isValid()) {
+                    map.fitBounds(planRouteLayer.getBounds(), { padding: [30, 30] });
+                }
+            } catch (e) {
+                console.warn('Failed to parse routeGeometryJson for editing, rebuilding via OSRM:', e);
+                buildOsrmRouteLine();
+            }
+        } else {
+            buildOsrmRouteLine();
+        }
+    }
+
+    function resetRouteFormToCreate() {
+        editingRouteId = null;
+        currentRouteGeometry = null;
+
+        const select = document.getElementById('plan-existing-routes-select');
+        if (select) select.value = '';
+
+        const badge = document.getElementById('route-mode-badge');
+        if (badge) {
+            badge.innerHTML = '<span class="badge bg-secondary">Режим: Створення нового маршруту</span>';
+        }
+        const cancelBtn = document.getElementById('btn-cancel-edit');
+        if (cancelBtn) cancelBtn.style.display = 'none';
+
+        const saveBtn = document.getElementById('btn-save-route');
+        if (saveBtn) saveBtn.innerHTML = '💾 Зберегти маршрут';
+
+        const delBtn = document.getElementById('btn-delete-route');
+        if (delBtn) delBtn.style.display = 'none';
+
+        document.getElementById('plan-number').value = '';
+        document.getElementById('plan-name').value = '';
+        document.getElementById('plan-duration').value = '25';
+
+        clearSelectedRouteStops();
+    }
+
+    // ── Збереження або оновлення маршруту ──────────────────────────
+    async function saveRoute() {
+        const number = document.getElementById('plan-number').value.trim();
+        const name = document.getElementById('plan-name').value.trim();
+        const duration = parseInt(document.getElementById('plan-duration').value) || 25;
+        const msgEl = document.getElementById('plan-message');
+
+        if (!number || !name) {
+            msgEl.innerHTML = '<div class="alert alert-warning p-2">Вкажіть номер та назву маршруту!</div>';
+            return;
+        }
+        if (selectedRouteStops.length < 2) {
+            msgEl.innerHTML = '<div class="alert alert-warning p-2">Додайте принаймні 2 зупинки до маршруту!</div>';
+            return;
+        }
+
+        const payload = {
+            number: number,
+            name: name,
+            estimatedDurationMinutes: duration,
+            routeGeometryJson: currentRouteGeometry ? JSON.stringify(currentRouteGeometry) : null,
+            stops: selectedRouteStops.map((s, idx) => ({
+                stopId: s.id,
+                name: s.name,
+                latitude: s.latitude,
+                longitude: s.longitude,
+                order: idx + 1,
+                transportType: s.transportType
+            }))
+        };
+
+        try {
+            const inputToken = document.getElementById('plan-token')?.value?.trim();
+            const token = inputToken || localStorage.getItem('jwt_token') || '';
+            if (inputToken) localStorage.setItem('jwt_token', inputToken);
+
+            const isUpdate = !!editingRouteId;
+            const url = isUpdate ? `/api/v1/routes/${editingRouteId}` : '/api/v1/routes';
+            const method = isUpdate ? 'PUT' : 'POST';
+
+            msgEl.innerHTML = `<div class="alert alert-info p-2">${isUpdate ? 'Оновлення маршруту...' : 'Збереження нового маршруту...'}</div>`;
+
+            const resp = await fetch(url, {
+                method: method,
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': token ? `Bearer ${token}` : ''
+                },
+                body: JSON.stringify(payload)
+            });
+
+            if (resp.status === 401 || resp.status === 403) {
+                msgEl.innerHTML = '<div class="alert alert-danger p-2">❌ Потрібна роль Admin/Carrier для збереження маршруту. Введіть валідний JWT токен вище.</div>';
+                return;
+            }
+            if (!resp.ok) throw new Error('Помилка сервера HTTP ' + resp.status);
+
+            const saved = await resp.json();
+            msgEl.innerHTML = `<div class="alert alert-success p-2">✅ Маршрут №${saved.number} «${saved.name}» (${saved.stops.length} зуп.) успішно ${isUpdate ? 'оновлено' : 'збережено в базі'}!</div>`;
+
+            await loadAllRoutes();
+
+            if (isUpdate) {
+                const select = document.getElementById('plan-existing-routes-select');
+                if (select) select.value = saved.id;
+            } else {
+                resetRouteFormToCreate();
+            }
+        } catch (err) {
+            msgEl.innerHTML = `<div class="alert alert-danger p-2">❌ Помилка: ${err.message}</div>`;
+        }
+    }
+
+    async function deleteCurrentRoute() {
+        if (!editingRouteId) return;
+
+        const num = document.getElementById('plan-number').value.trim();
+        const name = document.getElementById('plan-name').value.trim();
+        if (!confirm(`Ви дійсно бажаєте видалити маршрут №${num} «${name}»? Цю дію неможливо скасувати.`)) {
+            return;
+        }
+
+        const inputToken = document.getElementById('plan-token')?.value?.trim();
+        const token = inputToken || localStorage.getItem('jwt_token') || '';
+        const msgEl = document.getElementById('plan-message');
+
+        try {
+            msgEl.innerHTML = '<div class="alert alert-info p-2">Видалення маршруту...</div>';
+
+            const resp = await fetch(`/api/v1/routes/${editingRouteId}`, {
+                method: 'DELETE',
+                headers: {
+                    'Authorization': token ? `Bearer ${token}` : ''
+                }
+            });
+
+            if (resp.status === 401 || resp.status === 403) {
+                msgEl.innerHTML = '<div class="alert alert-danger p-2">❌ Потрібна роль Admin/Carrier для видалення маршруту. Введіть валідний JWT токен.</div>';
+                return;
+            }
+            if (!resp.ok && resp.status !== 404) throw new Error('Помилка сервера HTTP ' + resp.status);
+
+            msgEl.innerHTML = `<div class="alert alert-success p-2">✅ Маршрут №${num} успішно видалено!</div>`;
+            resetRouteFormToCreate();
+            await loadAllRoutes();
+        } catch (err) {
+            msgEl.innerHTML = `<div class="alert alert-danger p-2">❌ Помилка видалення: ${err.message}</div>`;
+        }
+    }
+
+    // ── VIEW MODE ─────────────────────────────────────────────────
+    async function loadAllRoutes() {
+        try {
+            const resp = await fetch('/api/v1/routes');
+            if (!resp.ok) throw new Error('API error ' + resp.status);
+            const routes = await resp.json();
+            allRoutesData = routes;
+            drawRoutes(routes);
+            buildLegend(routes);
+            populateExistingRoutesDropdown(routes);
+        } catch (err) {
+            document.getElementById('route-legend').innerHTML =
+                '<p class="text-warning small">Маршрути недоступні або ще не створені.</p>';
+        }
+    }
+
+    function drawRoutes(routes) {
+        clearRouteLayers();
+        routes.forEach((route, idx) => {
+            if (!route.stops || route.stops.length === 0) return;
+            const color = ROUTE_COLORS[idx % ROUTE_COLORS.length];
+
+            let drawnLine = false;
+            if (route.routeGeometryJson) {
+                try {
+                    const geo = typeof route.routeGeometryJson === 'string'
+                        ? JSON.parse(route.routeGeometryJson)
+                        : route.routeGeometryJson;
+
+                    if (geo) {
+                        const lineLayer = L.geoJSON(geo, {
+                            style: { color, weight: 5, opacity: 0.85 }
+                        }).addTo(map);
+
+                        lineLayer.bindPopup(`
+                            <div class="p-1">
+                                <h6 class="mb-1 text-primary">Маршрут №${escapeHtml(route.number)}</h6>
+                                <div class="small fw-bold mb-1">${escapeHtml(route.name)}</div>
+                                <div class="small text-muted mb-2">⏱ ~${route.estimatedDurationMinutes} хв (${route.stops.length} зуп.)</div>
+                                <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" onclick="startEditingRoute('${route.id}')">
+                                    ✏️ Редагувати маршрут
+                                </button>
+                            </div>
+                        `);
+                        routeLayers.push(lineLayer);
+                        drawnLine = true;
+                    }
+                } catch (e) {
+                    console.warn('Failed to parse routeGeometryJson for route', route.number, e);
+                }
+            }
+
+            if (!drawnLine && route.stops.length >= 2) {
+                drawRouteWithOsrmFallback(route, color);
+            }
+
+            // Draw stop circle markers
+            route.stops.forEach((stop, si) => {
+                const isFirst = si === 0, isLast = si === route.stops.length - 1;
+                const icon = isFirst || isLast
+                    ? L.circleMarker([stop.latitude, stop.longitude], { radius: 8, color, fillColor: color, fillOpacity: 1, weight: 2 })
+                    : L.circleMarker([stop.latitude, stop.longitude], { radius: 5, color, fillColor: '#fff', fillOpacity: 1, weight: 2 });
+                icon.bindPopup(`
+                    <b>${escapeHtml(stop.name)}</b><br>
+                    Маршрут №${escapeHtml(route.number)} (зупинка ${stop.order})<br>
+                    <button type="button" class="btn btn-sm btn-link p-0 text-decoration-none" onclick="startEditingRoute('${route.id}')">
+                        ✏️ Редагувати цей маршрут
+                    </button>
+                `);
+                icon.addTo(map);
+                routeLayers.push(icon);
+            });
+        });
+    }
+
+    async function drawRouteWithOsrmFallback(route, color) {
+        const latlngs = route.stops.map(s => [s.latitude, s.longitude]);
+        let tempLayer = L.polyline(latlngs, {
+            color: color,
+            weight: 4,
+            opacity: 0.7,
+            dashArray: '5, 5'
+        }).addTo(map);
+
+        tempLayer.bindPopup(`
+            <div class="p-1">
+                <h6 class="mb-1 text-primary">Маршрут №${escapeHtml(route.number)}</h6>
+                <div class="small fw-bold mb-1">${escapeHtml(route.name)}</div>
+                <div class="small text-muted mb-2">⏱ ~${route.estimatedDurationMinutes} хв (${route.stops.length} зуп.)</div>
+                <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" onclick="startEditingRoute('${route.id}')">
+                    ✏️ Редагувати маршрут
+                </button>
+            </div>
+        `);
+        routeLayers.push(tempLayer);
+
+        if (route.stops.length < 2) return;
+
+        try {
+            const coordStr = route.stops.map(s => `${s.longitude},${s.latitude}`).join(';');
+            const resp = await fetch(`https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=full&geometries=geojson`);
+            if (!resp.ok) return;
+            const data = await resp.json();
+            if (data.code === 'Ok' && data.routes && data.routes.length) {
+                map.removeLayer(tempLayer);
+                const idxInLayers = routeLayers.indexOf(tempLayer);
+                if (idxInLayers !== -1) routeLayers.splice(idxInLayers, 1);
+
+                const osrmLayer = L.geoJSON(data.routes[0].geometry, {
+                    style: { color, weight: 5, opacity: 0.85 }
+                }).addTo(map);
+
+                osrmLayer.bindPopup(`
+                    <div class="p-1">
+                        <h6 class="mb-1 text-primary">Маршрут №${escapeHtml(route.number)}</h6>
+                        <div class="small fw-bold mb-1">${escapeHtml(route.name)}</div>
+                        <div class="small text-muted mb-2">⏱ ~${route.estimatedDurationMinutes} хв (${route.stops.length} зуп.)</div>
+                        <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" onclick="startEditingRoute('${route.id}')">
+                            ✏️ Редагувати маршрут
+                        </button>
+                    </div>
+                `);
+                routeLayers.push(osrmLayer);
+            }
+        } catch (e) {
+            // Keep polyline fallback
+        }
+    }
+
+    function buildLegend(routes) {
+        const el = document.getElementById('route-legend');
+        if (!routes.length) { el.innerHTML = '<p class="text-muted small">Маршрутів ще немає.</p>'; return; }
+        el.innerHTML = routes.map((r, i) => `
+            <div class="d-flex align-items-center justify-content-between mb-1 p-1 bg-white border rounded">
+                <div class="d-flex align-items-center text-truncate me-1" style="cursor: pointer;" onclick="focusOnRoute('${r.id}')" title="Клікніть, щоб сфокусуватися на карті">
+                    <span style="width:14px;height:14px;background:${ROUTE_COLORS[i % ROUTE_COLORS.length]};border-radius:3px;display:inline-block;margin-right:6px;flex-shrink:0"></span>
+                    <span class="small text-truncate"><b>№${escapeHtml(r.number)}</b> ${escapeHtml(r.name)} <span class="badge bg-secondary stop-badge">${r.stops.length} зуп.</span></span>
+                </div>
+                <button type="button" class="btn btn-outline-primary btn-xs py-0 px-1" title="Редагувати маршрут" onclick="startEditingRoute('${r.id}')">
+                    ✏️
+                </button>
+            </div>`).join('');
+    }
+
+    function focusOnRoute(routeId) {
+        const route = allRoutesData.find(r => r.id === routeId);
+        if (!route || !route.stops || !route.stops.length) return;
+        const group = L.featureGroup(route.stops.map(s => L.marker([s.latitude, s.longitude])));
+        map.fitBounds(group.getBounds(), { padding: [40, 40] });
+    }
+
+    function clearRouteLayers() {
+        routeLayers.forEach(l => map.removeLayer(l));
+        routeLayers = [];
+    }
+    function hideRouteLines() { routeLayers.forEach(l => map.removeLayer(l)); }
+    function showRouteLines() { routeLayers.forEach(l => l.addTo(map)); }
+
+    // ── SEARCH MODE ───────────────────────────────────────────────
+    function handleSearchClick(latlng) {
+        if (searchStep === 0) {
+            if (searchFromMarker) map.removeLayer(searchFromMarker);
+            searchFromMarker = L.marker(latlng, { icon: greenIcon() }).addTo(map).bindPopup('📍 Відправлення').openPopup();
+            searchFromLatLng = latlng;
+            document.getElementById('search-from-display').value = `${latlng.lat.toFixed(5)}, ${latlng.lng.toFixed(5)}`;
+            searchStep = 1;
+        } else {
+            if (searchToMarker) map.removeLayer(searchToMarker);
+            searchToMarker = L.marker(latlng, { icon: redIcon() }).addTo(map).bindPopup('🏁 Призначення').openPopup();
+            searchToLatLng = latlng;
+            document.getElementById('search-to-display').value = `${latlng.lat.toFixed(5)}, ${latlng.lng.toFixed(5)}`;
+            searchStep = 0;
+        }
+    }
+
+    async function performSearch() {
+        const resultsEl = document.getElementById('search-results');
+        if (!searchFromLatLng || !searchToLatLng) {
+            resultsEl.innerHTML = '<div class="alert alert-warning p-2">Оберіть обидві точки на карті</div>';
+            return;
+        }
+
+        clearSearchResultLayers();
+        resultsEl.innerHTML = '<p class="text-muted small">Пошук...</p>';
+
+        try {
+            const url = `/api/v1/routes/search?fromLat=${searchFromLatLng.lat}&fromLng=${searchFromLatLng.lng}&toLat=${searchToLatLng.lat}&toLng=${searchToLatLng.lng}`;
+            const resp = await fetch(url);
+            if (!resp.ok) throw new Error('API error ' + resp.status);
+            const results = await resp.json();
+
+            if (!results.length) {
+                resultsEl.innerHTML = '<div class="alert alert-info p-2 small">Маршрути між обраними точками не знайдено.</div>';
+                return;
+            }
+
+            resultsEl.innerHTML = results.map((r, i) => `
+                <div class="card mb-2 p-2" style="border-left: 4px solid ${ROUTE_COLORS[i % ROUTE_COLORS.length]}">
+                    <b>№${r.routeNumber}</b> ${r.routeName}<br>
+                    <small class="text-muted">
+                        Від: ${r.nearestFromStop?.name || '?'} → До: ${r.nearestToStop?.name || '?'}<br>
+                        ~${Math.round(r.distanceMeters)}м до зупинки
+                    </small>
+                </div>`).join('');
+
+            const allRoutesResp = await fetch('/api/v1/routes');
+            if (allRoutesResp.ok) {
+                const allRoutes = await allRoutesResp.json();
+                const matchIds = new Set(results.map(r => r.routeId));
+                const matchRoutes = allRoutes.filter(r => matchIds.has(r.id));
+                matchRoutes.forEach((route, i) => {
+                    if (!route.stops.length) return;
+                    const latlngs = route.stops.map(s => [s.latitude, s.longitude]);
+                    const hl = L.polyline(latlngs, { color: ROUTE_COLORS[i % ROUTE_COLORS.length], weight: 7, opacity: 0.9 }).addTo(map);
+                    searchResultLayers.push(hl);
+                });
+            }
+        } catch (err) {
+            resultsEl.innerHTML = `<div class="alert alert-danger p-2 small">Помилка: ${err.message}</div>`;
+        }
+    }
+
+    function clearSearchMarkers() {
+        if (searchFromMarker) { map.removeLayer(searchFromMarker); searchFromMarker = null; }
+        if (searchToMarker) { map.removeLayer(searchToMarker); searchToMarker = null; }
+        clearSearchResultLayers();
+        searchFromLatLng = null; searchToLatLng = null;
+        document.getElementById('search-from-display').value = '';
+        document.getElementById('search-to-display').value = '';
+        document.getElementById('search-results').innerHTML = '';
+    }
+
+    function clearSearchResultLayers() {
+        searchResultLayers.forEach(l => map.removeLayer(l));
+        searchResultLayers = [];
+    }
+
+    // ── Helper Utilities ──────────────────────────────────────────
+    function createNumberIcon(number) {
+        return L.divIcon({
+            className: 'route-stop-num-icon',
+            html: `<div style="background-color: #198754; color: white; border-radius: 50%; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 11px; border: 2px solid white; box-shadow: 0 1px 4px rgba(0,0,0,0.5);">${number}</div>`,
+            iconSize: [22, 22],
+            iconAnchor: [11, 11]
+        });
+    }
+
+    function greenIcon() {
+        return L.icon({ iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-green.png', shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png', iconSize: [25,41], iconAnchor: [12,41], popupAnchor: [1,-34], shadowSize: [41,41] });
+    }
+    function redIcon() {
+        return L.icon({ iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-red.png', shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png', iconSize: [25,41], iconAnchor: [12,41], popupAnchor: [1,-34], shadowSize: [41,41] });
+    }
+
+    function escapeHtml(str) {
+        if (!str) return '';
+        return str.toString()
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    }
+</script>
+}
