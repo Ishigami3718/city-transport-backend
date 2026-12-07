@@ -109,14 +109,13 @@ public class AuthService : IAuthService
             throw new InvalidOperationException($"Користувач з email '{request.Email}' вже зареєстрований.");
         }
 
-        var normalizedRole = string.IsNullOrWhiteSpace(request.Role) ? UserRoles.Passenger : request.Role;
 
         var user = new User
         {
             Id = Guid.NewGuid(),
             Email = request.Email,
             FullName = request.FullName,
-            Role = normalizedRole,
+            Role = UserRoles.Passenger,
             PasswordHash = !string.IsNullOrWhiteSpace(request.Password) ? HashPassword(request.Password) : null,
             CreatedAt = DateTime.UtcNow
         };
