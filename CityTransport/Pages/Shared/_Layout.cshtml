@@ -10,45 +10,140 @@
     <link rel="stylesheet" href="~/CityTransport.styles.css" asp-append-version="true" />
 </head>
 <body>
-    <header>
-        <nav class="navbar navbar-expand-sm navbar-toggleable-sm navbar-light bg-white border-bottom box-shadow mb-3">
-            <div class="container">
-                <a class="navbar-brand" asp-area="" asp-page="/Index">CityTransport</a>
-                <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target=".navbar-collapse" aria-controls="navbarSupportedContent"
-                        aria-expanded="false" aria-label="Toggle navigation">
-                    <span class="navbar-toggler-icon"></span>
-                </button>
-                <div class="navbar-collapse collapse d-sm-inline-flex justify-content-between">
-                    <ul class="navbar-nav flex-grow-1">
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-page="/Index">Home</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-page="/Privacy">Privacy</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-page="/Map">🗺 Карта маршрутів</a>
-                        </li>
-                    </ul>
-                </div>
+    <!-- Екран входу: видно лише без авторизації -->
+    <div id="auth-gate" class="container d-flex justify-content-center align-items-center min-vh-100">
+        <div class="card p-4 shadow-sm" style="width: 100%; max-width: 380px;">
+            <h4 class="mb-3 text-center">Вхід у систему</h4>
+            <div class="mb-3">
+                <label for="login-email" class="form-label">Email</label>
+                <input type="email" id="login-email" class="form-control" autocomplete="username" />
             </div>
-        </nav>
-    </header>
-    <div class="container">
-        <main role="main" class="pb-3">
-            @RenderBody()
-        </main>
+            <div class="mb-3">
+                <label for="login-password" class="form-label">Пароль</label>
+                <input type="password" id="login-password" class="form-control" autocomplete="current-password" />
+            </div>
+            <button id="login-submit" type="button" class="btn btn-primary w-100">Увійти</button>
+            <div id="login-error" class="text-danger small mt-2"></div>
+        </div>
     </div>
 
-    <footer class="border-top footer text-muted">
+    <!-- Весь інтерфейс: прихований до успішного входу -->
+    <div id="protected-shell" style="display: none;">
+        <header>
+            <nav class="navbar navbar-expand-sm navbar-toggleable-sm navbar-light bg-white border-bottom box-shadow mb-3">
+                <div class="container">
+                    <a class="navbar-brand" asp-area="" asp-page="/Index">CityTransport</a>
+                    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target=".navbar-collapse" aria-controls="navbarSupportedContent"
+                            aria-expanded="false" aria-label="Toggle navigation">
+                        <span class="navbar-toggler-icon"></span>
+                    </button>
+                    <div class="navbar-collapse collapse d-sm-inline-flex justify-content-between">
+                        <ul class="navbar-nav flex-grow-1">
+                            <li class="nav-item">
+                                <a class="nav-link text-dark" asp-area="" asp-page="/Index">Home</a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link text-dark" asp-area="" asp-page="/Privacy">Privacy</a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link text-dark" asp-area="" asp-page="/Map">🗺 Карта маршрутів</a>
+                            </li>
+                        </ul>
+                        <button id="logout-btn" type="button" class="btn btn-outline-secondary btn-sm">Вийти</button>
+                    </div>
+                </div>
+            </nav>
+        </header>
+
         <div class="container">
-            &copy; 2026 - CityTransport - <a asp-area="" asp-page="/Privacy">Privacy</a>
+            <main role="main" class="pb-3">
+                @RenderBody()
+            </main>
         </div>
-    </footer>
+
+        <footer class="border-top footer text-muted">
+            <div class="container">
+                © 2026 - CityTransport - <a asp-area="" asp-page="/Privacy">Privacy</a>
+            </div>
+        </footer>
+    </div>
 
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
     <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="~/js/site.js" asp-append-version="true"></script>
+
+    <script>
+        (function () {
+            const TOKEN_KEY = "citytransport_jwt";
+            // Якщо сторінка відкрита на тому ж хості, що і API, залиш ""
+            const API_BASE = "";
+
+            const authGate = document.getElementById("auth-gate");
+            const protectedShell = document.getElementById("protected-shell");
+            const emailInput = document.getElementById("login-email");
+            const passwordInput = document.getElementById("login-password");
+            const loginBtn = document.getElementById("login-submit");
+            const logoutBtn = document.getElementById("logout-btn");
+            const errorBox = document.getElementById("login-error");
+
+            function setAuthenticatedState(isAuth) {
+                authGate.style.display = isAuth ? "none" : "flex";
+                protectedShell.style.display = isAuth ? "block" : "none";
+            }
+
+            async function doLogin() {
+                errorBox.textContent = "";
+                const email = emailInput.value.trim();
+                const password = passwordInput.value;
+
+                if (!email || !password) {
+                    errorBox.textContent = "Введіть email і пароль.";
+                    return;
+                }
+
+                loginBtn.disabled = true;
+                try {
+                    const res = await fetch(`${API_BASE}/api/Auth/login`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ email, password })
+                    });
+
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok) {
+                        errorBox.textContent = data.message || "Невірний логін або пароль.";
+                        return;
+                    }
+
+                    const token = data.token || data.Token;
+                    if (!token) {
+                        errorBox.textContent = "Токен не отримано від сервера.";
+                        return;
+                    }
+
+                    localStorage.setItem(TOKEN_KEY, token);
+                    passwordInput.value = "";
+                    setAuthenticatedState(true);
+                } catch {
+                    errorBox.textContent = "Помилка з'єднання із сервером.";
+                } finally {
+                    loginBtn.disabled = false;
+                }
+            }
+
+            loginBtn.addEventListener("click", doLogin);
+            passwordInput.addEventListener("keydown", (e) => {
+                if (e.key === "Enter") doLogin();
+            });
+
+            logoutBtn.addEventListener("click", () => {
+                localStorage.removeItem(TOKEN_KEY);
+                setAuthenticatedState(false);
+            });
+
+            setAuthenticatedState(Boolean(localStorage.getItem(TOKEN_KEY)));
+        })();
+    </script>
 
     @await RenderSectionAsync("Scripts", required: false)
 </body>
