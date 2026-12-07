@@ -4,6 +4,8 @@ using CityTransport.Entities;
 using CityTransport.Services;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using CityTransport.Services.Payments;
+using CityTransport.Utils.TicketUtils;
 
 namespace CityTransport.Tests;
 
@@ -36,7 +38,7 @@ public class PurchaseServiceTests : IDisposable
         });
         _dbContext.SaveChanges();
 
-        _purchaseService = new PurchaseService(_dbContext);
+        _purchaseService = new PurchaseService(_dbContext, new FakeQRCodeGeneratorService());
     }
 
     public void Dispose()
