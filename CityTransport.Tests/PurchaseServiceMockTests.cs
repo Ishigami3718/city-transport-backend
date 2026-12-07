@@ -66,7 +66,12 @@ public class PurchaseServiceMockTests : IDisposable
         _dbContext.Tariffs.Add(tariff);
         await _dbContext.SaveChangesAsync();
 
-        var service = new PurchaseService(_dbContext, mockPaymentGateway.Object);
+        var mockQRCodeGenerator = new Mock<IQRCodeGeneratorService>();
+        mockQRCodeGenerator
+            .Setup(q => q.GenerateEncryptedPayload(It.IsAny<string>()))
+            .Returns("encrypted-payload");
+
+        var service = new PurchaseService(_dbContext, mockPaymentGateway.Object, mockQRCodeGenerator.Object);
 
         var request = new CreatePurchaseRequestDto
         {
@@ -99,7 +104,11 @@ public class PurchaseServiceMockTests : IDisposable
     {
         // Arrange
         var mockPaymentGateway = new Mock<IPaymentGateway>();
-        var service = new PurchaseService(_dbContext, mockPaymentGateway.Object);
+        var mockQRCodeGenerator = new Mock<IQRCodeGeneratorService>();
+        mockQRCodeGenerator
+            .Setup(q => q.GenerateEncryptedPayload(It.IsAny<string>()))
+            .Returns("encrypted-payload");
+        var service = new PurchaseService(_dbContext, mockPaymentGateway.Object, mockQRCodeGenerator.Object);
 
         var request = new CreatePurchaseRequestDto
         {
@@ -140,7 +149,11 @@ public class PurchaseServiceMockTests : IDisposable
         _dbContext.Tariffs.Add(tariff);
         await _dbContext.SaveChangesAsync();
 
-        var service = new PurchaseService(_dbContext, stubPaymentGateway.Object);
+        var mockQRCodeGenerator = new Mock<IQRCodeGeneratorService>();
+        mockQRCodeGenerator
+            .Setup(q => q.GenerateEncryptedPayload(It.IsAny<string>()))
+            .Returns("encrypted-payload");
+        var service = new PurchaseService(_dbContext, stubPaymentGateway.Object, mockQRCodeGenerator.Object);
 
         var request = new CreatePurchaseRequestDto
         {
