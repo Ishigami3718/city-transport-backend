@@ -3,6 +3,7 @@ using CityTransport.DTOs.Purchases;
 using CityTransport.Entities;
 using CityTransport.Services.Payments;
 using Microsoft.EntityFrameworkCore;
+using CityTransport.Utils.TicketUtils;
 
 namespace CityTransport.Services;
 
