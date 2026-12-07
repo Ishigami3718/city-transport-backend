@@ -87,7 +87,6 @@ public class PurchaseService : IPurchaseService
         };
 
         _context.Orders.Add(order);
-        await _context.SaveChangesAsync();
 
         var now = DateTime.UtcNow;
         var validUntil = tariff.DurationMinutes > 0
@@ -113,6 +112,8 @@ public class PurchaseService : IPurchaseService
         }).ToList();
 
         _context.Tickets.AddRange(tickets);
+
+        await _context.SaveChangesAsync();
 
         // Генеруємо URL оплати через платіжний шлюз
         var paymentUrl = await _paymentGateway.CreatePaymentSessionAsync(order);
