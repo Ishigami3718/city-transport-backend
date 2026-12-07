@@ -81,6 +81,49 @@ if (!app.Environment.IsDevelopment())
 else
 {
     app.MapOpenApi();
+
+
+    app.UseWhen(
+    ctx => ctx.Request.Path.StartsWithSegments("/scalar", StringComparison.OrdinalIgnoreCase),
+    branch =>
+    {
+        branch.Use(async (context, next) =>
+        {
+            var expectedUser = context.RequestServices.GetRequiredService<IConfiguration>()["ScalarAuth:Username"];
+            var expectedPass = context.RequestServices.GetRequiredService<IConfiguration>()["ScalarAuth:Password"];
+
+            if (!string.IsNullOrEmpty(expectedUser) && !string.IsNullOrEmpty(expectedPass))
+            {
+                var authHeader = context.Request.Headers.Authorization.ToString();
+                if (authHeader.StartsWith("Basic ", StringComparison.OrdinalIgnoreCase))
+                {
+                    try
+                    {
+                        var encoded = authHeader["Basic ".Length..].Trim();
+                        var decoded = Encoding.UTF8.GetString(Convert.FromBase64String(encoded));
+                        var parts = decoded.Split(':', 2);
+
+                        if (parts.Length == 2 && parts[0] == expectedUser && parts[1] == expectedPass)
+                        {
+                            await next();
+                            return;
+                        }
+                    }
+                    catch
+                    {
+                        // невалідний Base64 — впадемо нижче на 401
+                    }
+                }
+
+                context.Response.Headers.WWWAuthenticate = "Basic realm=\"Scalar API\", charset=\"UTF-8\"";
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return;
+            }
+
+            await next();
+        });
+    });
+
     app.MapScalarApiReference(options =>
     {
         options.WithTitle("CityTransport API Reference")
