@@ -11,10 +11,13 @@ public class PurchaseService : IPurchaseService
     private readonly AppDbContext _context;
     private readonly IPaymentGateway _paymentGateway;
 
-    public PurchaseService(AppDbContext context, IPaymentGateway paymentGateway)
+    private readonly IQRCodeGeneratorService _qrCodeGeneratorService;
+
+    public PurchaseService(AppDbContext context, IPaymentGateway paymentGateway, IQRCodeGeneratorService qrCodeGeneratorService)
     {
         _context = context;
         _paymentGateway = paymentGateway;
+        _qrCodeGeneratorService = qrCodeGeneratorService;
     }
 
     public PurchaseService(AppDbContext context) : this(context, new MonobankPaymentGateway())
@@ -85,15 +88,27 @@ public class PurchaseService : IPurchaseService
         _context.Orders.Add(order);
         await _context.SaveChangesAsync();
 
-        var tickets = Enumerable.Range(0, request.Quantity).Select(_ => new Ticket
+        var now = DateTime.UtcNow;
+        var validUntil = tariff.DurationMinutes > 0
+            ? now.AddMinutes(tariff.DurationMinutes)
+            : now.AddHours(24); // запасний варіант, якщо у тарифу не задана тривалість у хвилинах
+
+        var tickets = Enumerable.Range(0, request.Quantity).Select(_ =>
         {
-            Id = Guid.NewGuid(),
-            OrderId = order.Id,
-            UserId = userId,
-            TariffId = request.TariffId,
-            RouteId = request.RouteId,
-            // код квитка / QR / строк дії — підстав свої поля з сутності Ticket
-            CreatedAt = DateTime.UtcNow
+            var ticketId = Guid.NewGuid();
+            return new Ticket
+            {
+                Id = ticketId,
+                OrderId = order.Id,
+                UserId = userId,
+                QrCodePayload = _qrCodeGeneratorService.GenerateEncryptedPayload(ticketId.ToString()),
+                Status = TicketStatus.Active,
+                PurchasedAt = now,
+                ValidUntil = validUntil,
+                FirstRouteId = request.RouteId,
+                ValidationCount = 0,
+                Version = 1
+            };
         }).ToList();
 
         _context.Tickets.AddRange(tickets);
