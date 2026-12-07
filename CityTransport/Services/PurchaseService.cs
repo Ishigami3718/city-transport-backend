@@ -85,6 +85,19 @@ public class PurchaseService : IPurchaseService
         _context.Orders.Add(order);
         await _context.SaveChangesAsync();
 
+        var tickets = Enumerable.Range(0, request.Quantity).Select(_ => new Ticket
+        {
+            Id = Guid.NewGuid(),
+            OrderId = order.Id,
+            UserId = userId,
+            TariffId = request.TariffId,
+            RouteId = request.RouteId,
+            // код квитка / QR / строк дії — підстав свої поля з сутності Ticket
+            CreatedAt = DateTime.UtcNow
+        }).ToList();
+
+        _context.Tickets.AddRange(tickets);
+
         // Генеруємо URL оплати через платіжний шлюз
         var paymentUrl = await _paymentGateway.CreatePaymentSessionAsync(order);
 
