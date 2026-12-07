@@ -23,7 +23,17 @@ public class PurchaseService : IPurchaseService
 
     public async Task<CreatePurchaseResponseDto> CreatePurchaseAsync(CreatePurchaseRequestDto request, Guid userId)
     {
-        // does tariff exist in the database
+        if (request.Quantity <= 0)
+        {
+            throw new InvalidOperationException("Кількість квитків має бути більшою за 0.");
+        }
+
+        // Перевіряємо користувача і його баланс
+        var user = await _context.Users
+            .FirstOrDefaultAsync(u => u.Id == userId)
+            ?? throw new KeyNotFoundException($"Користувача з ID '{userId}' не знайдено.");
+
+        // Перевіряємо, чи існує тариф у базі
         var tariff = await _context.Tariffs
             .Include(t => t.Routes)
             .FirstOrDefaultAsync(t => t.Id == request.TariffId)
@@ -34,7 +44,7 @@ public class PurchaseService : IPurchaseService
             throw new InvalidOperationException($"Тариф '{tariff.Name}' неактивний.");
         }
 
-        //  Check if the route exists in the database (if provided)
+        // Перевіряємо, чи існує маршрут у базі (якщо переданий)
         if (request.RouteId.HasValue)
         {
             var routeExists = await _context.Routes.AnyAsync(r => r.Id == request.RouteId.Value);
@@ -43,7 +53,7 @@ public class PurchaseService : IPurchaseService
                 throw new KeyNotFoundException($"Маршрут з ID '{request.RouteId.Value}' не знайдено.");
             }
 
-            // if the tariff has associated routes, check if the provided route is valid for this tariff
+            // Якщо тариф прив'язаний до маршрутів — перевіряємо, чи підходить обраний маршрут
             if (tariff.Routes.Any() && !tariff.Routes.Any(r => r.Id == request.RouteId.Value))
             {
                 throw new InvalidOperationException($"Тариф '{tariff.Name}' не діє на обраний маршрут.");
@@ -51,6 +61,14 @@ public class PurchaseService : IPurchaseService
         }
 
         var totalAmount = tariff.Price * request.Quantity;
+
+        if (user.Balance < totalAmount)
+        {
+            throw new InvalidOperationException($"Недостатньо коштів на балансі. Потрібно: {totalAmount:0.00}, доступно: {user.Balance:0.00}.");
+        }
+
+        // Списуємо кошти з балансу користувача
+        user.Balance -= totalAmount;
 
         var order = new Order
         {
@@ -60,17 +78,17 @@ public class PurchaseService : IPurchaseService
             RouteId = request.RouteId,
             Quantity = request.Quantity,
             TotalAmount = totalAmount,
-            Status = OrderStatus.Pending,
+            Status = OrderStatus.Paid, // якщо у тебе окремий статус оплати — підстав його (або OrderStatus.Pending, якщо до оплати)
             CreatedAt = DateTime.UtcNow
         };
 
         _context.Orders.Add(order);
         await _context.SaveChangesAsync();
 
-        // Generate payment URL via payment gateway dependency
+        // Генеруємо URL оплати через платіжний шлюз
         var paymentUrl = await _paymentGateway.CreatePaymentSessionAsync(order);
 
-        //ResponseDto
+        // ResponseDto
         return new CreatePurchaseResponseDto
         {
             OrderId = order.Id,
@@ -80,4 +98,5 @@ public class PurchaseService : IPurchaseService
             CreatedAt = order.CreatedAt
         };
     }
+
 }
