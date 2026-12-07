@@ -9,20 +9,6 @@ using CityTransport.Utils.TicketUtils;
 
 namespace CityTransport.Tests;
 
-private sealed class FakeQRCodeGeneratorService : IQRCodeGeneratorService
-{
-    public string GenerateEncryptedPayload(string ticketGuid) => $"encrypted-{ticketGuid}";
-
-    public string GenerateQRCodeImage(string encryptedPayload) => string.Empty;
-
-    public bool TryDecryptPayload(string encryptedPayload, out string? ticketGuid, out DateTime generatedAt)
-    {
-        ticketGuid = null;
-        generatedAt = DateTime.UtcNow;
-        return false;
-    }
-}
-
 public class PurchaseServiceTests : IDisposable
 {
     private readonly SqliteConnection _connection;

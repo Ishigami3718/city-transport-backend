@@ -10,7 +10,7 @@ using Moq;
 
 namespace CityTransport.Tests;
 
-private sealed class FakeQRCodeGeneratorService : IQRCodeGeneratorService
+public class FakeQRCodeGeneratorService : IQRCodeGeneratorService
 {
     public string GenerateEncryptedPayload(string ticketGuid) => $"encrypted-{ticketGuid}";
 
