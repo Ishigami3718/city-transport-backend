@@ -3,12 +3,26 @@ using CityTransport.DTOs.Purchases;
 using CityTransport.Entities;
 using CityTransport.Services;
 using CityTransport.Services.Payments;
+using CityTransport.Utils.TicketUtils;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 
 namespace CityTransport.Tests;
 
+private sealed class FakeQRCodeGeneratorService : IQRCodeGeneratorService
+{
+    public string GenerateEncryptedPayload(string ticketGuid) => $"encrypted-{ticketGuid}";
+
+    public string GenerateQRCodeImage(string encryptedPayload) => string.Empty;
+
+    public bool TryDecryptPayload(string encryptedPayload, out string? ticketGuid, out DateTime generatedAt)
+    {
+        ticketGuid = null;
+        generatedAt = DateTime.UtcNow;
+        return false;
+    }
+}
 public class PurchaseServiceMockTests : IDisposable
 {
     private readonly SqliteConnection _connection;
@@ -66,12 +80,8 @@ public class PurchaseServiceMockTests : IDisposable
         _dbContext.Tariffs.Add(tariff);
         await _dbContext.SaveChangesAsync();
 
-        var mockQRCodeGenerator = new Mock<IQRCodeGeneratorService>();
-        mockQRCodeGenerator
-            .Setup(q => q.GenerateEncryptedPayload(It.IsAny<string>()))
-            .Returns("encrypted-payload");
 
-        var service = new PurchaseService(_dbContext, mockPaymentGateway.Object, mockQRCodeGenerator.Object);
+        var service = new PurchaseService(_dbContext, mockPaymentGateway.Object, new FakeQRCodeGeneratorService());
 
         var request = new CreatePurchaseRequestDto
         {
@@ -108,7 +118,7 @@ public class PurchaseServiceMockTests : IDisposable
         mockQRCodeGenerator
             .Setup(q => q.GenerateEncryptedPayload(It.IsAny<string>()))
             .Returns("encrypted-payload");
-        var service = new PurchaseService(_dbContext, mockPaymentGateway.Object, mockQRCodeGenerator.Object);
+        var service = new PurchaseService(_dbContext, mockPaymentGateway.Object, new FakeQRCodeGeneratorService());
 
         var request = new CreatePurchaseRequestDto
         {
@@ -153,7 +163,7 @@ public class PurchaseServiceMockTests : IDisposable
         mockQRCodeGenerator
             .Setup(q => q.GenerateEncryptedPayload(It.IsAny<string>()))
             .Returns("encrypted-payload");
-        var service = new PurchaseService(_dbContext, stubPaymentGateway.Object, mockQRCodeGenerator.Object);
+        var service = new PurchaseService(_dbContext, stubPaymentGateway.Object, new FakeQRCodeGeneratorService());
 
         var request = new CreatePurchaseRequestDto
         {
