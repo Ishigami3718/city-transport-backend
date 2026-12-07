@@ -21,7 +21,7 @@ public class PurchaseService : IPurchaseService
         _qrCodeGeneratorService = qrCodeGeneratorService;
     }
 
-    public PurchaseService(AppDbContext context) : this(context, new MonobankPaymentGateway())
+    public PurchaseService(AppDbContext context, IQRCodeGeneratorService qrCodeGeneratorService) : this(context, new MonobankPaymentGateway(), qrCodeGeneratorService)
     {
     }
 
