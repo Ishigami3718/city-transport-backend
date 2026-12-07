@@ -19,7 +19,7 @@ public class PurchasesController : ControllerBase
         _purchaseService = purchaseService;
     }
 
-    [HttpPost]
+    [HttpPost("pay")]
     [ProducesResponseType(typeof(CreatePurchaseResponseDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]

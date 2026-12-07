@@ -7,6 +7,8 @@ public class User
     public string FullName { get; set; } = string.Empty;
     public string Role { get; set; } = UserRoles.Passenger;
     public string? PasswordHash { get; set; }
+
+    public decimal Balance { get; set; } = 0m;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public ICollection<Order> Orders { get; set; } = new List<Order>();
     public ICollection<Ticket> Tickets { get; set; } = new List<Ticket>();
