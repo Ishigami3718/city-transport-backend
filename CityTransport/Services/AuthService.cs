@@ -57,35 +57,9 @@ public class AuthService : IAuthService
     {
         var user = await _dbContext.Users.FirstOrDefaultAsync(u => u.Email == request.Email);
 
-        if (user == null)
+        if (user == null || string.IsNullOrWhiteSpace(user.PasswordHash) || !VerifyPassword(request.Password, user.PasswordHash))
         {
-            // Якщо користувача немає — створимо його для зручності розробки/тестування
-            var defaultRole = !string.IsNullOrWhiteSpace(request.Role) ? request.Role : UserRoles.Passenger;
-            user = new User
-            {
-                Id = Guid.NewGuid(),
-                Email = request.Email,
-                FullName = request.Email.Split('@')[0],
-                Role = defaultRole,
-                PasswordHash = !string.IsNullOrWhiteSpace(request.Password) ? HashPassword(request.Password) : null,
-                CreatedAt = DateTime.UtcNow
-            };
-            _dbContext.Users.Add(user);
-            await _dbContext.SaveChangesAsync();
-        }
-        else
-        {
-            if (!string.IsNullOrWhiteSpace(user.PasswordHash) && !VerifyPassword(request.Password, user.PasswordHash))
-            {
-                throw new InvalidOperationException("Невірний email або пароль.");
-            }
-
-            if (!string.IsNullOrWhiteSpace(request.Role) && user.Role != request.Role)
-            {
-                // Можливість тимчасово перемкнути роль для тестів
-                user.Role = request.Role;
-                await _dbContext.SaveChangesAsync();
-            }
+            throw new InvalidOperationException("Невірний email або пароль.");
         }
 
         var token = GenerateToken(user.Id, user.Email, user.Role, user.FullName);
@@ -99,6 +73,7 @@ public class AuthService : IAuthService
             Role = user.Role,
             ExpiresAt = DateTime.UtcNow.AddHours(2)
         };
+
     }
 
     public async Task<AuthResponseDto> RegisterAsync(RegisterRequestDto request)
